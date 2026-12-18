@@ -23,7 +23,7 @@ loadDotEnv()
 
 const DIST_DIR = resolve('dist')
 const PORT = Number(process.env.PORT) || 8080
-const HOST = process.env.HOST || '127.0.0.1'
+const HOST = process.env.HOST || (process.env.PORT ? '0.0.0.0' : '127.0.0.1')
 
 const MIME = {
   '.html': 'text/html; charset=utf-8',
@@ -44,6 +44,12 @@ const routes = {
 
 const server = createServer(async (req, res) => {
   const urlPath = (req.url || '/').split('?')[0]
+  if (urlPath === '/healthz') {
+    res.statusCode = 200
+    res.setHeader('Content-Type', 'application/json; charset=utf-8')
+    res.end(JSON.stringify({ ok: true }))
+    return
+  }
   if (routes[urlPath]) {
     try {
       await routes[urlPath](req, res)

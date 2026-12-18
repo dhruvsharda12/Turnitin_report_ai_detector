@@ -1,0 +1,15 @@
+services:
+  - type: web
+    name: quillscan-ai-review
+    runtime: node
+    plan: free
+    buildCommand: npm install --omit=optional --ignore-scripts && npm test && npm run build
+    startCommand: node server.mjs
+    healthCheckPath: /healthz
+    envVars:
+      - key: NODE_VERSION
+        value: "24"
+      - key: HF_TOKEN
+        sync: false
+      - key: HF_MODEL
+        value: openai-community/roberta-base-openai-detector

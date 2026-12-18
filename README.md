@@ -50,7 +50,7 @@ Run **npm test** for deterministic regression tests covering model parity, withh
 
 The **Offline report** button downloads a standalone, script-free HTML file that opens without a Quillscan account or network connection. Like a printed review, it contains document text, source details and reviewer notes. The mint source marks show exact matched spans. Older saved records without span data retain whole-sentence highlighting.
 
-Both Vercel and Render serve the same static site. Each origin has its own browser storage. Moving between them will not transfer previously saved reviews. The Vercel configuration runs the unit tests before building. For Render use Node 24, publish **dist**, and set the build command to **npm install --omit=optional --ignore-scripts && npm test && npm run build**.
+Both Vercel and Render deploy directly from `main`. Each origin has its own browser storage. Moving between them will not transfer previously saved reviews. Vercel runs `npm test && npm run build`, publishes `dist`, and serves `api/*.mjs` serverless routes. For Render, use the included `render.yaml` Blueprint (Node 24 Web Service running `node server.mjs`, which serves both `dist` and `/api/*` routes) with build command `npm install --omit=optional --ignore-scripts && npm test && npm run build` and start command `node server.mjs`. If your Render service is configured as a Static Site publishing `dist`, the frontend still runs locally with online API toggles gracefully falling back.
 
 ### Browser acceptance suite
 
