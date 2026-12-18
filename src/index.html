@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#f6f7fb">
+<title>Quillscan • Writing review</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header><nav class="wrap flex">
+<div class="brand"><svg width="36" height="36" viewBox="0 0 40 40" fill="none"><rect width="40" height="40" rx="12" fill="#6146d9"/><path d="M10 29 24 10h7L17 29z" fill="white"/><path d="m9 23 1-9 4-4h6zm12 6 4-6 6 6z" fill="#c1b3ff"/></svg>Quillscan</div>
+<div class="links flex"><button data-icon="scan" id="home" class="active">Analyzer</button><button data-icon="history" id="history">Saved reports</button></div>
+<button id="method" data-icon="help">Methodology</button>
+</nav></header>
+<main class="wrap">
+<div id="compose"><button hidden id="resume" class="outline" style="margin-top:16px">Return to latest report</button>
+<div class="intro between"><div><h1>AI writing detector</h1><p>Review writing signals and compare passages with your own sources.</p></div><span class="privacy flex" data-icon="shield">Processed on this device</span></div>
+<div class="layout">
+<section id="editor">
+<div class="bar between"><div class="flex"><span class="smallIcon" data-icon="file"></span><input id="name" aria-label="Document title" maxlength="100" placeholder="Untitled document"></div><div class="flex"><button id="sample" data-icon="sample">Try sample</button><button data-icon="trash" aria-label="Clear document" id="clear" hidden></button></div></div>
+<div id="sheet">
+<textarea aria-label="Document text" id="text" maxlength="150000" spellcheck="false" placeholder="Paste or type your text here…"></textarea>
+<div id="drop"><svg viewBox="0 0 148 108" width="144" height="105" fill="none" aria-hidden="true">
+<ellipse cx="73" cy="92" rx="53" ry="6" fill="#efedff"/>
+<g transform="rotate(-14 63 58)"><rect x="35" y="20" width="58" height="72" rx="8" fill="#dfdbff" stroke="#b0a3fb"/><path d="M46 35h33M46 44h32M46 53h28" stroke="#a390f2" stroke-width="4" stroke-linecap="round"/></g>
+<g transform="rotate(10 85 54)"><path d="M56 20q0-8 8-8h36l16 16v55q0 8-8 8H64q-8 0-8-8z" fill="white" stroke="#9078ed" stroke-width="1.6"/><path d="M100 12v11q0 5 5 5h11" fill="#d9d2ff" stroke="#9078ed"/><path d="M68 34h23M68 45h32M68 56h27M68 67h18" stroke="#c8bef9" stroke-width="4" stroke-linecap="round"/></g>
+<circle cx="104" cy="70" r="16" fill="#f3f1ff" fill-opacity=".85" stroke="#674adf" stroke-width="5"/><path stroke="#674adf" stroke-width="7" stroke-linecap="round" d="m116 82 12 11"/><path d="m23 27 2 7 7 2-7 2-2 7-2-7-7-2 7-2zm103-16 2 6 6 2-6 2-2 6-2-6-6-2 6-2z" fill="#9c88ff"/></svg>
+<strong>Drop documents here</strong><span>PDF, DOCX, TXT or MD · 10 MB each</span>
+<button class="outline" id="browse" data-icon="upload">Upload files</button>
+</div></div>
+<div id="queue" hidden></div>
+<div class="bar between foot"><div id="counts">0 words · 0 characters</div><button data-icon="plus" id="add">Add files</button></div>
+</section>
+<section class="settings"><div class="bar flex"><span data-icon="sliders"></span><h2>Analysis settings</h2></div>
+<div class="options">
+<div class="flex heading"><span class="smallIcon" data-icon="brain"></span><div><h3>AI writing analysis</h3><small>English prose · 200+ words</small></div></div>
+<label>Exclude quotations<input type="checkbox" id="quotes" role="switch"></label>
+<label>Exclude bibliography<input type="checkbox" id="refs" role="switch" checked></label>
+<hr>
+<div class="flex heading"><span class="smallIcon mint" data-icon="copy"></span><div><h3>Source comparison</h3><small>Optional · Exact phrase matches</small></div></div>
+<label hidden id="peerLabel">Compare submissions in batch<input type="checkbox" role="switch" id="peers"></label>
+<div id="sourceList"></div>
+<button class="outline full" id="source" data-icon="plus">Add reference sources</button>
+<label id="sizeLabel" hidden>Minimum match<select id="size"><option value="5">5 words</option><option value="8" selected>8 words</option><option value="12">12 words</option></select></label>
+<div class="run"><button id="analyze" class="primary full" data-icon="scan">Analyze writing</button><small id="hint">50+ words for writing patterns</small></div>
+</div></section>
+</div>
+<div class="notice flex" data-icon="info">This experimental model can misclassify writing. Always review the evidence with the author.</div>
+</div>
+<div id="results" hidden></div>
+<div id="saved" hidden></div>
+<div id="message" role="alert" hidden></div>
+</main>
+<input type="file" multiple accept=".pdf,.docx,.txt,.md" hidden id="picker">
+<dialog id="modal"><div class="bar between"><h2 id="dialogTitle"></h2><button aria-label="Close" id="close" data-icon="close"></button></div><div id="dialogContent"></div></dialog>
+<script type="module" src="app.mjs"></script>
+</body></html>

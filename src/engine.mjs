@@ -1,0 +1,121 @@
+import model from './model.mjs'
+import {features,split,tokens,mean,sd} from './features.mjs'
+export {model}
+const round=x=>Math.round(x*100)/100
+export function classify(text) {
+ const x=features(text)
+ const effects=model.names.map((name,i)=>{
+  const z=(x[name]-model.mean[i])/model.scale[i]
+  return {name,value:round(x[name]),effect:model.weights[i]*z,z}
+ })
+ const score=1/(1+Math.exp(-effects.reduce((v,d)=>v+d.effect,model.bias)))
+ const w=tokens(text)
+ const vocabulary=new Set('a an and of that or for in is the it be by with from to for as on who at has i can was this are which their but have'.split(' '))
+ let reason=''
+ if(w.length<200)reason='Use at least 200 eligible words for a model reading.'
+ else if(w.filter(s=>vocabulary.has(s)).length/w.length<.08)reason='Insufficient English prose.'
+ else if(effects.filter(e=>Math.abs(e.z)>4).length>=3 || Math.max(...effects.map(e=>Math.abs(e.z)))>12)reason='Writing style falls outside the model’s reference range.'
+ return {score:reason?null:score,reason,band:reason?'Withheld':score>=.8?'AI-like':score<=.2?'Human-like':'Inconclusive',
+  factors:reason?[]:effects.sort((a,b)=>Math.abs(b.effect)-Math.abs(a.effect)).slice(0,5).map(({name,value,effect})=>({name,value,effect:round(effect)}))}
+}
+export function clean(text,options){
+ let t=text.replace(/[\u200b-\u200f\u202a-\u202e\u2060\ufeff]/g,'').normalize('NFKC')
+ if(options.refs)t=t.split(/^[ \t]*(?:references|bibliography|works cited)[ \t]*:?[ \t]*\r?$/im)[0]
+ if(options.quotes)t=t.replace(/“[^”]{1,3000}”|"[^"]{1,3000}"/g,' ')
+ return t
+}
+export function sourceIndex(sources,options){
+ const size=options.size??8
+ const data=sources.map(({name,text})=>{
+  const w=tokens(clean(text,options))
+  const map=new Map()
+  for(let j=0;j<=w.length-size;j++){
+   const key=w.slice(j,j+size).join(' ')
+   if(!map.has(key))map.set(key,j)
+  }
+  return {name,w,map}
+ })
+ return {size,data}
+}
+export function compare(w,index){
+ const covered=new Uint8Array(w.length)
+ const bySource=[]
+ const matches=index.data.map(({name,map,w:original})=>{
+  const flags=new Uint8Array(w.length)
+  let excerpt=''
+  for(let j=0;j<=w.length-index.size;j++){
+   const key=w.slice(j,j+index.size).join(' ')
+   const pos=map.get(key)
+   if(pos===undefined)continue
+   if(!excerpt)excerpt=original.slice(Math.max(0,pos-5),pos+index.size+5).join(' ')
+   flags.fill(1,j,j+index.size)
+   covered.fill(1,j,j+index.size)
+  }
+  bySource.push(flags)
+  return {name,words:flags.reduce((a,b)=>a+b,0),excerpt}
+ })
+ return {matches,covered,bySource}
+}
+export function analyze(text,index,options={}){
+ if(text.length>150000)throw Error('Use a document under 150,000 characters.')
+ const body=clean(text,options),w=tokens(body)
+ if(w.length<50)throw Error('Enter at least 50 words after exclusions.')
+ const {matches,covered,bySource}=compare(w,index)
+ const rows=[],openings=new Map()
+ let offset=0, pending=''
+ for(const s of split(body)){
+  const parts=tokens(s)
+  if(!parts.length){pending+=s;continue}
+  const n=parts.length
+  const row={text:pending+s,n,issues:[],matched:covered.slice(offset,offset+n).reduce((a,b)=>a+b,0)}
+  row.sourceIds=[]
+  if(row.matched)bySource.forEach((mask,id)=>{
+   if(mask.subarray(offset,offset+n).includes(1))row.sourceIds.push(id)
+  })
+  pending=''
+  if(n>=5){
+   const k=parts.slice(0,3).join(' ')
+   if(!openings.has(k))openings.set(k,[])
+   openings.get(k).push(row)
+  }
+  const phrase=s.match(/\b(in today[’']s (?:rapidly evolving|fast.paced|digital|modern) world|it is (?:important|essential|crucial) to (?:note|recognize|understand) that|plays? (?:a|an) (?:pivotal|crucial|vital|essential) role|in conclusion|delve into|ever.evolving landscape|a testament to|pave[s]? the way for|cannot be overstated|in the realm of|multifaceted approach|foster(?:ing)? a sense of)\b/i)
+  if(phrase)row.issues.push('Stock expression “'+phrase[0]+'”')
+  if(n>45)row.issues.push('Long sentence ('+n+' words)')
+  rows.push(row)
+  offset+=n
+ }
+ rows.at(-1).text+=pending
+ for(const [key,list] of openings)if(list.length>1)for(const r of list)r.issues.push('Repeated opening “'+key+'” ('+list.length+' times)')
+ for(let i=3;i<rows.length;i++){
+  const batch=rows.slice(i-3,i+1),lens=batch.map(r=>r.n)
+  if(Math.min(...lens)>=6 && Math.max(...lens)-Math.min(...lens)<=2)
+   for(const r of batch)if(!r.issues.includes('Similar sentence lengths'))r.issues.push('Similar sentence lengths')
+ }
+ const lengths=rows.map(r=>r.n)
+ const blocks=[]
+ let current='',first=1,count=0,processed=0
+ for(const [i,r] of rows.entries()){
+  current+=r.text
+  count+=r.n;processed+=r.n
+  if(count>=310 && w.length-processed>=200){
+   blocks.push({first,last:i+1,text:current})
+   first=i+2;current='';count=0
+  }
+ }
+ if(current)blocks.push({first,last:rows.length,text:current})
+ const windows=blocks.map(({first,last,text})=>({first,last,words:tokens(text).length,...classify(text)}))
+ let result=windows[0]
+ if(windows.length>1){
+  const valid=windows.filter(b=>b.score!==null)
+  const mixed=valid.some(b=>b.score>=.8)&&valid.some(b=>b.score<=.2)
+  const score=valid.length===windows.length?valid.reduce((s,b)=>s+b.words*b.score,0)/w.length:null
+  result={score,reason:score===null?'Some sections are outside the model’s scope.':'',factors:[],
+   band:score===null?'Withheld':mixed?'Mixed signals':score>=.8?'AI-like':score<=.2?'Human-like':'Inconclusive'}
+ }
+ return {model:model.version,options,words:w.length,removed:Math.max(0,tokens(text).length-w.length),
+  sentences:rows.length,mean:round(mean(lengths)),variation:round(sd(lengths)),diversity:round(features(body)['Vocabulary variety']*100),
+  invisible:(text.match(/[\u200b-\u200f\u202a-\u202e\u2060\ufeff]/g)||[]).length,
+  citations:(body.match(/\[\d+(?:[,– -]+\d+)*\]|\([^()\n]{1,70}\b(?:19|20)\d{2}[a-z]?\)/g)||[]).length,
+  flags:rows.filter(r=>r.issues.length).length,matched:matches.length?covered.reduce((a,b)=>a+b,0):null,
+  matches,rows,windows,result}
+}

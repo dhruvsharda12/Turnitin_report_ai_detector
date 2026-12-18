@@ -1,0 +1,47 @@
+# Quillscan
+
+**An English writing review workspace for educators and editorial teams.** Run a trained classifier locally, inspect its strongest signals, check exact overlap against supplied texts, and record a human review.
+
+> Experimental research software. A model score cannot establish who wrote a document. Discuss the evidence with the author. Never use a score alone to grade, discipline, hire or reject someone. Quillscan is independent of Turnitin.
+
+## Start here
+
+Use Node.js 24 and Python 3 for the local preview. No API key, database or model download is required.
+
+~~~sh
+npm install --omit=optional
+npm test
+npm start
+~~~
+
+Open [localhost on port 8080](http://127.0.0.1:8080). If your system uses the command **python** instead of **python3**, run **npm run build** followed by **python -m http.server 8080 --bind 127.0.0.1 --directory dist**. For static hosting use **npm run build** and publish **dist** over HTTPS. Serve .mjs files as JavaScript. File URLs do not support the worker workflow. Use a current Chromium browser.
+
+## Review a submission
+
+1. Paste English prose or drag in PDF, DOCX, TXT or Markdown. Use **Try sample** for a complete example.
+2. Check the extracted text. Choose whether to skip paired double quotations and the bibliography. Inspect PDF columns and reading order before relying on results.
+3. Optionally add up to ten reference documents or enable peer comparison for multiple submissions. Use only material you have permission to compare.
+4. Select **Analyze writing**. For batches, use the report selector to move between documents. The CSV includes all successful reports.
+5. Inspect model sections, source matches and writing highlights independently. Click a sentence for evidence and comments. Record your conclusion in **Notes**.
+6. Select **Save** after changes to keep a local copy. Use **Print / PDF** and your browser's Save as PDF destination for an annotated report. JSON includes reviewed text, metadata, source excerpts and notes.
+
+| Channel | What it measures | Interpretation |
+| --- | --- | --- |
+| AI style index | Regularized logistic regression using 93 features | Higher values resemble the machine examples more closely. The index is uncalibrated. |
+| Overlap | 5, 8 or 12 successive words shared with provided material | Combined word coverage counts each word once. References can overlap. |
+| Writing patterns | Repeated openings, stock phrases, similar sentence lengths and long sentences | Inspect the highlighted sentences for context. Ordinary writing often matches. |
+| Writing statistics | Sentence lengths, vocabulary diversity, citation-like markers and invisible characters | Descriptive only. The app does not verify citations. |
+
+## Boundaries and privacy
+
+- Maximum 10 submissions, 10 uploaded or pasted references, 10 MB and 150,000 characters per file, 150 PDF pages. Allow 50 eligible words for style checks and 200 for a model reading. Text-only PDFs and DOCX body text are supported. Image-only pages, tracked changes, complex formatting, charts and footnotes may require manual review or external OCR.
+- A Web Worker handles analysis. The browser loads local application assets and parses documents without sending them to a scoring server. The app uses no analytics. The hosting provider may record ordinary page requests.
+- Reports stay in memory unless saved or exported. Saved reports use unencrypted browser IndexedDB on the current origin. A saved review may contain document text, other submissions' names, reference excerpts and comments. Review before sharing. Use **Saved reports** to delete copies and close the tab to discard working memory. Protect downloads separately.
+- The SHA-256 fingerprint covers the original extracted UTF-8 text before filtering. It cannot authenticate authorship, prevent report edits or verify the original binary.
+- No proprietary submission index, internet crawl, paraphrase guarantee, multi-user permissions, institutional SSO, signed audit trail or LMS integration. Validate locally, establish privacy and appeals policies, and assess accessibility and security before institutional deployment.
+
+## Development
+
+The browser code is in **src/**. The build copies PDF.js and its license from the pinned npm package. The **training/** directory contains reproducible training and evaluation scripts. See [the model card](MODEL_CARD.md) for dataset revisions, validation, risks and interpretation.
+
+Run **npm test** for deterministic regression tests covering model parity, withholding, extraction errors, exclusions, overlap, batch isolation, document fingerprints and text escaping.
