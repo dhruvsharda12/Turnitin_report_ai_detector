@@ -26,21 +26,23 @@ export function clean(text,options){
 }
 export function sourceIndex(sources,options){
  const size=options.size??8
- const data=sources.map(({name,text})=>{
+ const data=sources.map(({name,text,url='',kind='Reference'})=>{
   const w=tokens(clean(text,options))
   const map=new Map()
   for(let j=0;j<=w.length-size;j++){
    const key=w.slice(j,j+size).join(' ')
    if(!map.has(key))map.set(key,j)
   }
-  return {name,w,map}
+  const trigrams=new Set()
+  for(let j=0;j<=w.length-3;j++)trigrams.add(w[j]+' '+w[j+1]+' '+w[j+2])
+  return {name,url,kind,w,map,trigrams}
  })
  return {size,data}
 }
 export function compare(w,index){
  const covered=new Uint8Array(w.length)
  const bySource=[]
- const matches=index.data.map(({name,map,w:original})=>{
+ const matches=index.data.map(({name,url,kind,map,w:original})=>{
   const flags=new Uint8Array(w.length)
   let excerpt=''
   for(let j=0;j<=w.length-index.size;j++){
@@ -52,9 +54,26 @@ export function compare(w,index){
    covered.fill(1,j,j+index.size)
   }
   bySource.push(flags)
-  return {name,words:flags.reduce((a,b)=>a+b,0),excerpt}
+  return {name,url,kind,words:flags.reduce((a,b)=>a+b,0),excerpt}
  })
  return {matches,covered,bySource}
+}
+function findNearMatch(parts,sourceData){
+ if(parts.length<8||!sourceData.length)return null
+ const total=parts.length-2
+ if(total<6)return null
+ const tri=[]
+ for(let j=0;j<=parts.length-3;j++)tri.push(parts[j]+' '+parts[j+1]+' '+parts[j+2])
+ let best=null
+ for(let id=0;id<sourceData.length;id++){
+  const set=sourceData[id].trigrams
+  if(!set?.size)continue
+  let hits=0
+  for(const g of tri)if(set.has(g))hits++
+  const ratio=hits/total
+  if(hits>=3&&ratio>=0.45&&(!best||ratio>best.similarity))best={sourceId:id,similarity:round(ratio)}
+ }
+ return best
 }
 export function analyze(text,index,options={}){
  if(text.length>150000)throw Error('Use a document under 150,000 characters.')
@@ -82,6 +101,7 @@ export function analyze(text,index,options={}){
   if(row.matched)bySource.forEach((mask,id)=>{
    if(mask.subarray(offset,offset+n).includes(1))row.sourceIds.push(id)
   })
+  row.near=row.matched?null:findNearMatch(parts,index.data)
   pending=''
   if(n>=5){
    const k=parts.slice(0,3).join(' ')
@@ -122,10 +142,12 @@ export function analyze(text,index,options={}){
   result={score,reason:score===null?'Some sections are outside the model’s scope.':'',factors:[],
    band:score===null?'Withheld':mixed?'Mixed signals':score>=.8?'AI-like':score<=.2?'Human-like':'Inconclusive'}
  }
+ const aiCoverage=result.score===null?null:round(100*windows.filter(b=>b.score!==null&&b.score>=.8).reduce((s,b)=>s+b.words,0)/w.length)
+ const nearWords=matches.length?rows.reduce((s,r)=>s+(r.near?r.n:0),0):null
  return {model:model.version,options,words:w.length,removed:Math.max(0,tokens(text).length-w.length),
   sentences:rows.length,mean:round(mean(lengths)),variation:round(sd(lengths)),diversity:round(features(body)['Vocabulary variety']*100),
   invisible:(text.match(/[\u200b-\u200f\u202a-\u202e\u2060\ufeff]/g)||[]).length,
   citations:(body.match(/\[\d+(?:[,– -]+\d+)*\]|\([^()\n]{1,70}\b(?:19|20)\d{2}[a-z]?\)/g)||[]).length,
   flags:rows.filter(r=>r.issues.length).length,matched:matches.length?covered.reduce((a,b)=>a+b,0):null,
-  matches,rows,windows,result}
+  nearWords,aiCoverage,matches,rows,windows,result}
 }

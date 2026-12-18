@@ -3,28 +3,65 @@ import {icon,$,escape as e,notify,page,storage,download} from './ui.mjs'
 const pct=(n,total)=>n===null?'No sources':(100*n/total).toFixed(1)+'%'
 const index=r=>r.score===null?'—':(100*r.score).toFixed(1)
 const line=(k,v)=>'<div class="between line"><span>'+e(k)+'</span><b>'+e(v)+'</b></div>'
-const warning='Experimental similarity to training examples. This is not proof of authorship or a percentage of generated text.'
+const safeUrl=u=>/^https?:\/\//i.test(String(u||''))?u:''
+const warning='Experimental similarity to training examples and retrieved snippets. Always review the evidence with the author.'
+function colorMarked(row){
+ if(!row.spans?.length)return row.near?'<mark class="near-match">'+e(row.text)+'</mark>':e(row.text)
+ const cls='match src-'+((row.sourceIds?.[0]??0)%5)
+ let cursor=0,html=''
+ for(const [start,end] of row.spans){
+  html+=e(row.text.slice(cursor,start))+'<mark class="'+cls+'">'+e(row.text.slice(start,end))+'</mark>'
+  cursor=end
+ }
+ return html+e(row.text.slice(cursor))
+}
 function csv(rows){
  return rows.map(row=>row.map(s=>'"'+String(s).replace(/^(?=\s*[=+@-])/,"'").replaceAll('"','""')+'"').join(',')).join('\r\n')
 }
 function overview(r){
+ const aiSub=r.neural?.available
+  ?`Neural ${(r.neural.overall*100).toFixed(1)}% · ${r.aiCoverage??0}% AI-like text`
+  :(r.aiCoverage!==null?`${r.aiCoverage}% of text in AI-like sections`:(r.result.reason||'Similarity to training examples'))
+ const simSub=r.matched===null
+  ?'No sources checked'
+  :`${r.matched} exact words${r.nearWords?' · '+r.nearWords+' near-match words':''} · ${r.matches.length} ${r.matches.length===1?'source':'sources'}`
  return `<div class="cards">
- <div class="card"><h3>AI style index · 0–100</h3><strong>${index(r.result)} · ${e(r.result.band)}</strong><small>${e(r.result.reason||'Similarity to training examples')}</small></div>
- <div class="card"><h3>Source overlap</h3><strong>${pct(r.matched,r.words)}</strong><small>${r.matched===null?'Add references to compare':r.matched+' matching words · '+r.matches.length+(r.matches.length===1?' source':' sources')}</small></div>
+ <div class="card"><h3>AI writing index · 0–100</h3><strong>${index(r.result)} · ${e(r.result.band)}</strong><small>${e(aiSub)}</small></div>
+ <div class="card"><h3>Similarity index</h3><strong>${pct(r.matched,r.words)}</strong><small>${e(simSub)}</small></div>
  <div class="card"><h3>Writing patterns</h3><strong>${r.flags} of ${r.sentences}</strong><small>Sentences for review</small></div></div>`
 }
 function modelPane(r){
- return '<h3>Model evidence</h3><p>0–20 resembles human samples. 80–100 resembles AI samples. Middle values are inconclusive.</p>'+r.windows.map((b,i)=>`
- <div class="item"><button class="outline full" data-block="${i}">Sentences ${b.first}–${b.last} · ${index(b)}</button>
- <div class="track"><div style="width:${b.score*100}%"></div></div>
- <small>${e(b.reason||b.band)} · ${b.words} words</small>
- ${b.factors.length?'<details '+(i?'':'open')+'><summary>Strongest contributions</summary>'+b.factors.map(f=>line(f.name,(f.effect>0?'+':'')+f.effect)).join('')+'</details>':''}</div>`).join('')+
+ const neuralByFirst=new Map((r.neural?.results||[]).map(x=>[x.first,x]))
+ return '<h3>Model evidence</h3><p>0–20 resembles human samples. 80–100 resembles AI samples. Middle values are inconclusive.</p>'+r.windows.map((b,i)=>{
+  const n=neuralByFirst.get(b.first)
+  return `<div class="item"><button class="outline full" data-block="${i}">Sentences ${b.first}–${b.last} · ${index(b)}${n?' · Neural '+(n.aiScore*100).toFixed(0)+'%':''}</button>
+ <div class="track"><div style="width:${(b.score??0)*100}%"></div></div>
+ <small>${e(b.reason||b.band)} · ${b.words} words${n?' · Neural '+e(n.band):''}</small>
+ ${b.factors.length?'<details '+(i?'':'open')+'><summary>Strongest contributions</summary>'+b.factors.map(f=>line(f.name,(f.effect>0?'+':'')+f.effect)).join('')+'</details>':''}</div>`
+ }).join('')+
+ (r.neural?.reason?'<p><small>'+e(r.neural.reason)+'</small></p>':'')+
  '<p>Positive values push the model toward AI examples. Negative values push toward human examples. Values are contributions in log odds. Select a sentence range to locate it.</p>'
 }
 function sourcePane(r){
- return '<h3>Source matches</h3><p>Matched runs of '+r.options.size+' or more words, ignoring case and punctuation. Mint highlights show the matching words. Overlaps count once in the total.</p>'+
- (r.matches.map((m,j)=>'<div class="item"><b>'+e(m.name)+'</b>'+line(m.words+' words',pct(m.words,r.words))+(m.excerpt?'<small>First match in context · …'+e(m.excerpt)+'…</small><button class="outline full" data-row="'+r.rows.findIndex(x=>(x.sourceIds||[]).includes(j))+'">Show first match</button>':'')+'</div>').join('')||'<p>No references supplied. Add sources in the analyzer and run again.</p>')+
- '<p>Only provided references are compared. Properly attributed quotations may also match.</p>'
+ const nearRows=r.rows.map((row,i)=>({row,i})).filter(x=>x.row.near)
+ const nearCountBySrc=new Map()
+ for(const {row} of nearRows)nearCountBySrc.set(row.near.sourceId,(nearCountBySrc.get(row.near.sourceId)||0)+row.n)
+ const ordered=r.matches.map((m,j)=>({m,j,near:nearCountBySrc.get(j)||0})).sort((a,b)=>(b.m.words+b.near)-(a.m.words+a.near))
+ const cards=ordered.map(({m,j,near})=>{
+  const href=safeUrl(m.url)
+  const firstIdx=r.rows.findIndex(x=>(x.sourceIds||[]).includes(j)||x.near?.sourceId===j)
+  return '<div class="item"><div class="between" style="gap:8px;align-items:flex-start"><span class="src-badge src-'+(j%5)+'">#'+(j+1)+'</span><b style="flex:1">'+e(m.name)+'</b>'+(m.kind?'<span class="kind-pill">'+e(m.kind)+'</span>':'')+'</div>'+
+   line(m.words+' exact words'+(near?' · '+near+' near':''),pct(m.words,r.words))+
+   (href?'<div style="margin:6px 0"><a class="ext-link" href="'+e(href)+'" target="_blank" rel="noopener noreferrer">Open source ↗</a></div>':'')+
+   (m.excerpt?'<small>First match in context · …'+e(m.excerpt)+'…</small>':'')+
+   (firstIdx>=0?'<button class="outline full" style="margin-top:6px" data-row="'+firstIdx+'">Show first match</button>':'')+
+   '</div>'
+ }).join('')
+ const nearList=nearRows.length?'<h3>Paraphrase &amp; near matches</h3>'+nearRows.map(({row,i})=>'<button class="item" data-row="'+i+'">Sentence '+(i+1)+' · '+Math.round(row.near.similarity*100)+'% 3-gram overlap with '+e(r.matches[row.near.sourceId]?.name||'source')+'</button>').join(''):''
+ return '<h3>Match overview</h3><p>Matched runs of '+r.options.size+' or more words, ignoring case and punctuation. Color-coded highlights mark exact matches; dashed amber underlines mark near-match paraphrases.</p>'+
+  (cards||'<p>No sources matched or supplied. Enable OpenAlex &amp; Wikipedia or add local references in the analyzer.</p>')+
+  nearList+
+  '<p>Properly attributed quotations may also match. Enable Exclude quotations to filter direct quotes.</p>'
 }
 function writing(r){
  return '<h3>Writing statistics</h3>'+line('Average sentence',r.mean+' words')+line('Sentence length SD',r.variation+' words')+line('Vocabulary diversity',r.diversity+'%')+line('Citation-like markers',r.citations)+line('Invisible characters removed',r.invisible)+
@@ -59,7 +96,7 @@ export function display(list,position,back){
  ${overview(r)}
  <div class="notice flex" style="margin:16px 0">${icon('info')}${warning}</div>
  <div class="layout analysis">
- <section><div class="bar between"><h2>Reviewed text</h2><select id="filter" aria-label="Highlight type"><option value="pattern">Writing patterns</option><option value="match">Source matches</option><option value="signal">Model section</option><option value="">No highlights</option></select></div>
+ <section><div class="bar between"><h2>Reviewed text</h2><select id="filter" aria-label="Highlight type"><option value="ai">AI highlights (Turnitin)</option><option value="match">Source matches</option><option value="pattern">Writing patterns</option><option value="signal">Model section</option><option value="">No highlights</option></select></div>
  <div class="paper" id="paper"></div><div id="evidence" hidden></div></section>
  <section><div class="tabs flex">${['Model','Sources','Writing','Notes'].map((s,i)=>'<button data-tab="'+i+'">'+s+'</button>').join('')}</div><div class="pane" id="pane"></div></section>
  </div><div class="print" id="printBody"></div>`
@@ -72,12 +109,17 @@ export function display(list,position,back){
  $('print').onclick=()=>{$('printBody').innerHTML=printable(r);window.print()}
  window.onbeforeprint=()=>{if(!$('results').hidden)$('printBody').innerHTML=printable(r)}
  let block=0
+ function windowClass(i){
+  const w=r.windows.find(x=>i>=x.first-1&&i<x.last)
+  if(!w||w.score===null)return ''
+  return w.score>=.8?'ai-high':w.score>.2?'ai-mid':''
+ }
  function paint(){
   const mode=$('filter').value,b=r.windows[block]
   $('evidence').hidden=true
   $('paper').innerHTML=r.rows.map((row,i)=>{
-   const highlight=mode==='pattern'?row.issues.length:mode==='match'?false:mode==='signal'&&i>=b.first-1&&i<b.last
-   return '<span tabindex="0" role="button" data-i="'+i+'" class="'+(highlight?mode:'')+(r.comments[i]?' commented':'')+'">'+(mode==='match'?marked(row):e(row.text))+'</span>'
+   const cls=mode==='pattern'?(row.issues.length?'pattern':''):mode==='ai'?windowClass(i):mode==='signal'&&(i>=b.first-1&&i<b.last)?'signal':''
+   return '<span tabindex="0" role="button" data-i="'+i+'" class="'+cls+(r.comments[i]?' commented':'')+'">'+(mode==='match'?colorMarked(row):e(row.text))+'</span>'
   }).join('')
  }
  function select(i,scroll){
@@ -86,7 +128,8 @@ export function display(list,position,back){
   el.classList.add('selected')
   if(scroll)el.scrollIntoView({block:'center'})
   $('evidence').hidden=false
-  $('evidence').innerHTML='<div class="between"><h3>Sentence '+(i+1)+' · '+row.n+' words</h3><button id="dismiss" aria-label="Close sentence">'+icon('close')+'</button></div><p>'+e(row.issues.join(' · ')||'No writing rule matched.')+(r.matched===null?'':' · '+row.matched+' matching words'+(row.matched?' · '+e((row.sourceIds||[]).map(j=>r.matches[j].name).join(', ')):''))+'</p><textarea id="comment" class="field" aria-label="Sentence comment" maxlength="1500" placeholder="Add a reviewer comment…">'+e(r.comments[i]||'')+'</textarea>'
+  const nearDesc=row.near?' · '+Math.round(row.near.similarity*100)+'% near-match to '+e(r.matches[row.near.sourceId]?.name||'source'):''
+  $('evidence').innerHTML='<div class="between"><h3>Sentence '+(i+1)+' · '+row.n+' words</h3><button id="dismiss" aria-label="Close sentence">'+icon('close')+'</button></div><p>'+e(row.issues.join(' · ')||'No writing rule matched.')+(r.matched===null?'':' · '+row.matched+' matching words'+(row.matched?' · '+e((row.sourceIds||[]).map(j=>r.matches[j].name).join(', ')):''))+nearDesc+'</p><textarea id="comment" class="field" aria-label="Sentence comment" maxlength="1500" placeholder="Add a reviewer comment…">'+e(r.comments[i]||'')+'</textarea>'
   $('comment').oninput=ev=>{
    if(ev.target.value.trim())r.comments[i]=ev.target.value
    else delete r.comments[i]
@@ -103,7 +146,7 @@ export function display(list,position,back){
   $('pane').innerHTML=[modelPane,sourcePane,writing,notes][i](r)
   document.querySelectorAll('[data-tab]').forEach(b=>b.classList.toggle('active',+b.dataset.tab===i))
   if(i===3){$('note').oninput=ev=>r.note=ev.target.value;$('review').onchange=ev=>r.review=ev.target.value}
-  if(i!==3){$('filter').value=['signal','match','pattern'][i];paint()}
+  if(i!==3){$('filter').value=['ai','match','pattern'][i];paint()}
   $('pane').querySelectorAll('[data-row]').forEach(b=>b.onclick=()=>select(+b.dataset.row,true))
   $('pane').querySelectorAll('[data-block]').forEach(b=>b.onclick=()=>{
    block=+b.dataset.block;$('filter').value='signal';paint()
@@ -111,5 +154,5 @@ export function display(list,position,back){
   })
  }
  document.querySelectorAll('[data-tab]').forEach(b=>b.onclick=()=>tab(+b.dataset.tab))
- tab(0);$('filter').value='pattern';paint()
+ tab(0);$('filter').value='ai';paint()
 }

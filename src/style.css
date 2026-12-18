@@ -91,7 +91,20 @@ textarea.field{min-height:120px;resize:vertical}
 .paper .pattern{background:#ffedbb}
 .paper .match{background:#bdeee4}
 .paper .signal{background:#e3dcff}
+.paper .ai-high{background:#d7f1ff}
+.paper .ai-mid{background:#f0ecff}
 .paper .commented{text-decoration:underline;text-decoration-color:#6551dc;text-underline-offset:4px}
+mark.src-0,.src-badge.src-0{background:#ffd7d9;color:#7a1824}
+mark.src-1,.src-badge.src-1{background:#bdeee4;color:#0e574a}
+mark.src-2,.src-badge.src-2{background:#d7e8ff;color:#17457a}
+mark.src-3,.src-badge.src-3{background:#ffedbb;color:#6e4b00}
+mark.src-4,.src-badge.src-4{background:#e7ddff;color:#4a2b9c}
+mark.near-match{background:transparent;border-bottom:2px dashed #d97706}
+.src-badge{display:inline-flex;align-items:center;justify-content:center;min-width:26px;height:22px;padding:0 6px;border-radius:6px;font-size:12px;font-weight:700;flex:none}
+.kind-pill{font-size:11px;font-weight:650;padding:2px 8px;border-radius:99px;background:#eef0f8;color:#434a66;white-space:nowrap}
+.ext-link{font-size:13px;font-weight:600;color:var(--purple);text-decoration:none}
+.ext-link:hover{text-decoration:underline}
+code{background:#f1f2f9;padding:1px 5px;border-radius:5px;font-size:0.9em}
 .tabs{padding:7px;gap:2px;border-bottom:1px solid var(--line);flex-wrap:wrap}
 .tabs button{flex:1;padding:10px 7px}
 .pane{padding:20px;overflow-wrap:anywhere}

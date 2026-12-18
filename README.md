@@ -6,7 +6,7 @@
 
 ## Start here
 
-Use Node.js 24 and Python 3 for the local preview. No API key, database or model download is required.
+Use Node.js 22+ (or 24) for local preview and serverless APIs. No API key or database is required.
 
 ~~~sh
 npm install --omit=optional
@@ -14,7 +14,7 @@ npm test
 npm start
 ~~~
 
-Open [localhost on port 8080](http://127.0.0.1:8080). If your system uses the command **python** instead of **python3**, run **npm run build** followed by **python -m http.server 8080 --bind 127.0.0.1 --directory dist**. For static hosting use **npm run build** and publish **dist** over HTTPS. Serve .mjs files as JavaScript. File URLs do not support the worker workflow. Use a current Chromium browser.
+Open [localhost on port 8080](http://127.0.0.1:8080). `npm start` builds `dist/` and starts the local Node server (`server.mjs`), serving both the browser app and `/api/similarity` (OpenAlex + Wikipedia) and `/api/ai-detect`. Optionally set `HF_TOKEN` in `.env` (or Vercel Environment Variables) to enable Hugging Face transformer scoring alongside the local `QS-EN-2.0` classifier. For static-only hosting without serverless APIs, uncheck the online toggles in the Analyzer. Use a current Chromium browser.
 
 ## Review a submission
 
