@@ -3,6 +3,7 @@ import { existsSync, readFileSync, statSync } from 'node:fs'
 import { extname, join, normalize, resolve } from 'node:path'
 import similarityHandler from './api/similarity.mjs'
 import aiDetectHandler from './api/ai-detect.mjs'
+import verifyCitationsHandler from './api/verify-citations.mjs'
 
 function loadDotEnv() {
   const envPath = resolve('.env')
@@ -37,7 +38,8 @@ const MIME = {
 
 const routes = {
   '/api/similarity': similarityHandler,
-  '/api/ai-detect': aiDetectHandler
+  '/api/ai-detect': aiDetectHandler,
+  '/api/verify-citations': verifyCitationsHandler
 }
 
 const server = createServer(async (req, res) => {

@@ -25,13 +25,19 @@ function overview(r){
  const simSub=r.matched===null
   ?'No sources checked'
   :`${r.matched} exact words${r.nearWords?' · '+r.nearWords+' near-match words':''} · ${r.matches.length} ${r.matches.length===1?'source':'sources'}`
+ const riskLevel=r.risk?.level||'Low'
+ const grade=r.readability?`Grade ${r.readability.gradeLevel} · ${r.readability.readingMinutes} min read`:`${r.flags} of ${r.sentences} flagged`
+ const foren=r.forensics?.status||'Clean'
  return `<div class="cards">
  <div class="card"><h3>AI writing index · 0–100</h3><strong>${index(r.result)} · ${e(r.result.band)}</strong><small>${e(aiSub)}</small></div>
  <div class="card"><h3>Similarity index</h3><strong>${pct(r.matched,r.words)}</strong><small>${e(simSub)}</small></div>
- <div class="card"><h3>Writing patterns</h3><strong>${r.flags} of ${r.sentences}</strong><small>Sentences for review</small></div></div>`
+ <div class="card"><h3>Integrity &amp; readability</h3><strong><span class="risk-pill risk-${riskLevel.toLowerCase()}">${e(riskLevel)} risk</span></strong><small>${e(grade)} · ${e(foren)}</small></div></div>`
 }
 function modelPane(r){
  const neuralByFirst=new Map((r.neural?.results||[]).map(x=>[x.first,x]))
+ const heat=r.paragraphs?.length
+  ?'<h3>Paragraph AI heatmap</h3><p>Stylometric + model estimate per paragraph.</p>'+r.paragraphs.map(p=>`<div class="item"><div class="between"><small><b>¶${p.index}</b> · ${p.words} words${p.aiMarkers?' · '+p.aiMarkers+' AI phrase(s)':''}</small><b>${Math.round(p.score*100)}%</b></div><div class="track"><div style="width:${Math.round(p.score*100)}%;background:${p.score>=.72?'#dc2626':p.score>=.45?'#d97706':'#117867'}"></div></div><small>${e(p.band)} — ${e(p.preview)}</small></div>`).join('')
+  :''
  return '<h3>Model evidence</h3><p>0–20 resembles human samples. 80–100 resembles AI samples. Middle values are inconclusive.</p>'+r.windows.map((b,i)=>{
   const n=neuralByFirst.get(b.first)
   return `<div class="item"><button class="outline full" data-block="${i}">Sentences ${b.first}–${b.last} · ${index(b)}${n?' · Neural '+(n.aiScore*100).toFixed(0)+'%':''}</button>
@@ -40,9 +46,20 @@ function modelPane(r){
  ${b.factors.length?'<details '+(i?'':'open')+'><summary>Strongest contributions</summary>'+b.factors.map(f=>line(f.name,(f.effect>0?'+':'')+f.effect)).join('')+'</details>':''}</div>`
  }).join('')+
  (r.neural?.reason?'<p><small>'+e(r.neural.reason)+'</small></p>':'')+
- '<p>Positive values push the model toward AI examples. Negative values push toward human examples. Values are contributions in log odds. Select a sentence range to locate it.</p>'
+ heat+
+ '<p>Positive values push the model toward AI examples. Negative values push toward human examples. Select a sentence range to locate it.</p>'
 }
-function sourcePane(r){
+function cohortSection(r,list){
+ if(!list||list.length<2)return ''
+ const peers=r.matches.filter(m=>m.kind==='Peer')
+ if(!peers.length)return ''
+ return '<h3>Cohort similarity matrix</h3><p>Cross-submission overlap against other documents in this batch.</p>'+
+  peers.map(p=>{
+   const targetIdx=list.findIndex(doc=>'Submission '+(list.indexOf(doc)+1)+' · '+doc.name===p.name)
+   return '<div class="item between"><span>'+e(p.name)+'</span><div class="flex"><b>'+pct(p.words,r.words)+'</b>'+(targetIdx>=0?'<button class="outline" data-doc="'+targetIdx+'">Open</button>':'')+'</div></div>'
+  }).join('')
+}
+function sourcePane(r,list){
  const nearRows=r.rows.map((row,i)=>({row,i})).filter(x=>x.row.near)
  const nearCountBySrc=new Map()
  for(const {row} of nearRows)nearCountBySrc.set(row.near.sourceId,(nearCountBySrc.get(row.near.sourceId)||0)+row.n)
@@ -58,32 +75,69 @@ function sourcePane(r){
    '</div>'
  }).join('')
  const nearList=nearRows.length?'<h3>Paraphrase &amp; near matches</h3>'+nearRows.map(({row,i})=>'<button class="item" data-row="'+i+'">Sentence '+(i+1)+' · '+Math.round(row.near.similarity*100)+'% 3-gram overlap with '+e(r.matches[row.near.sourceId]?.name||'source')+'</button>').join(''):''
- return '<h3>Match overview</h3><p>Matched runs of '+r.options.size+' or more words, ignoring case and punctuation. Color-coded highlights mark exact matches; dashed amber underlines mark near-match paraphrases.</p>'+
-  (cards||'<p>No sources matched or supplied. Enable OpenAlex &amp; Wikipedia or add local references in the analyzer.</p>')+
+ return cohortSection(r,list)+
+  '<h3>Match overview</h3><p>Matched runs of '+r.options.size+' or more words, ignoring case and punctuation. Color-coded highlights mark exact matches; dashed amber underlines mark near-match paraphrases.</p>'+
+  (cards||'<p>No sources matched or supplied. Enable academic/web sources or add local references in the analyzer.</p>')+
   nearList+
   '<p>Properly attributed quotations may also match. Enable Exclude quotations to filter direct quotes.</p>'
 }
-function writing(r){
- return '<h3>Writing statistics</h3>'+line('Average sentence',r.mean+' words')+line('Sentence length SD',r.variation+' words')+line('Vocabulary diversity',r.diversity+'%')+line('Citation-like markers',r.citations)+line('Invisible characters removed',r.invisible)+
- '<p>Vocabulary diversity averages the share of distinct words in 50-word windows. Citation markers are counted without verifying sources.</p><h3>Passages to review</h3>'+
- (r.rows.map((row,i)=>row.issues.length?'<button class="item" data-row="'+i+'">'+(i+1)+' · '+e(row.issues.join(' · '))+'</button>':'').join('')||'<p>No rule matches.</p>')
+function integrityPane(r){
+ const f=r.forensics||{zeroWidth:0,bidiOverrides:0,homoglyphCount:0,homoglyphs:[],weirdSpaces:0,status:'Clean'}
+ const rd=r.readability||{fleschEase:0,gradeLevel:0,passiveCount:0,passivePercent:0,readingMinutes:1}
+ const pii=r.pii||{total:0,findings:[]}
+ const citeHtml=r.citationChecks?.length
+  ?r.citationChecks.map(c=>{
+   const href=safeUrl(c.matchedUrl)
+   const cls=c.status==='Verified'?'ok':c.status==='Partial match'?'warn':'bad'
+   return `<div class="item"><div class="between"><span class="cite-pill cite-${cls}">${e(c.status)}</span><small>${e(c.provider||'Registry')}</small></div><small style="display:block;margin-top:5px">${e(c.raw.slice(0,160))}</small>${c.matchedTitle?'<small>Matched: '+e(c.matchedTitle)+(c.matchedYear?' ('+c.matchedYear+')':'')+'</small>':''}${href?'<div><a class="ext-link" href="'+e(href)+'" target="_blank" rel="noopener noreferrer">Verify DOI / Record ↗</a></div>':''}</div>`
+  }).join('')
+  :(r.extractedRefs?.hasSection?'<p>References detected ('+r.extractedRefs.references.length+' entries), verification skipped or offline.</p>':'<p>No standalone References/Bibliography section detected.</p>')
+ const policyHtml=r.policyHits?.length
+  ?r.policyHits.map(h=>line(h.term,h.count+' hit(s)')).join('')
+  :'<p>No custom policy term matches.</p>'
+ const piiHtml=pii.total
+  ?pii.findings.map(x=>line(x.kind,x.count+' found')).join('')
+  :'<p>No emails, API tokens, phones, or SSN-like IDs detected.</p>'
+ return '<h3>Anti-evasion forensics</h3>'+
+  line('Tampering status',f.status)+
+  line('Mixed-script homoglyphs',f.homoglyphCount)+
+  line('Zero-width / soft-hyphen chars',f.zeroWidth)+
+  line('Bidi override controls',f.bidiOverrides)+
+  line('Anomalous spacing runs',f.weirdSpaces)+
+  (f.homoglyphs?.length?'<p><small>Flagged tokens: '+e(f.homoglyphs.join(', '))+'</small></p>':'')+
+  '<h3>Citation verification</h3>'+citeHtml+
+  '<h3>Confidentiality / PII</h3>'+piiHtml+
+  '<h3>Policy &amp; rubric terms</h3>'+policyHtml+
+  '<h3>Readability &amp; writing stats</h3>'+
+  line('Flesch-Kincaid grade','Grade '+rd.gradeLevel)+
+  line('Flesch reading ease',rd.fleschEase+' / 100')+
+  line('Passive voice sentences',rd.passiveCount+' ('+rd.passivePercent+'%)')+
+  line('Estimated reading time',rd.readingMinutes+' min')+
+  line('Average sentence',r.mean+' words')+
+  line('Sentence length SD',r.variation+' words')+
+  line('Vocabulary diversity',r.diversity+'%')+
+  line('Citation-like markers',r.citations)+
+  '<h3>Passages to review</h3>'+
+  (r.rows.map((row,i)=>row.issues.length?'<button class="item" data-row="'+i+'">'+(i+1)+' · '+e(row.issues.join(' · '))+'</button>':'').join('')||'<p>No rule matches.</p>')
 }
 function notes(r){
- return `<h3>Reviewer notes</h3><select class="field" id="review" aria-label="Review status">${['Pending','Discuss with author','Reviewed'].map(s=>'<option '+(s===r.review?'selected':'')+'>'+s+'</option>').join('')}</select>
+ return `<h3>Reviewer &amp; sign-off</h3>
+ <input id="reviewer" class="field" maxlength="100" placeholder="Reviewer name / Department" aria-label="Reviewer name" value="${e(r.reviewer||'')}">
+ <select class="field" id="review" aria-label="Review status">${['Pending','Discuss with author','Reviewed','Flagged'].map(s=>'<option '+(s===r.review?'selected':'')+'>'+s+'</option>').join('')}</select>
  <textarea id="note" aria-label="Reviewer notes" class="field" maxlength="6000" placeholder="Record context, sources and next steps…">${e(r.note)}</textarea>
  <p>Select a sentence to attach a comment. Choose Save to retain updates in this browser.</p>
  ${Object.entries(r.comments).map(([n,s])=>'<button class="item" data-row="'+n+'">'+(+n+1)+' · '+e(s)+'</button>').join('')}
- <h3>Document record</h3><p>${e(r.model)} · ${r.removed} words excluded<br>Quotes excluded · ${r.options.quotes?'Yes':'No'}<br>Bibliography excluded · ${r.options.refs?'Yes':'No'}</p><small>SHA-256 of original extracted text<br>${e(r.hash)}</small>`
+ <h3>Document record</h3><p>${e(r.model)} · Profile: ${e(r.options.preset||'college')} · ${r.removed} words excluded<br>Quotes excluded · ${r.options.quotes?'Yes':'No'}<br>Bibliography excluded · ${r.options.refs?'Yes':'No'}</p><small>SHA-256 of original extracted text<br>${e(r.hash)}</small>`
 }
 function printable(r){
- return `<h2>Quillscan · Writing review</h2><p>${warning} Readings can be wrong. Never rely on a score alone for a consequential decision.</p>
- <p>${e(r.model)} · ${e(r.review)} · ${r.removed} words excluded · Exclude quotes ${r.options.quotes?'yes':'no'} · Exclude bibliography ${r.options.refs?'yes':'no'}</p>
+ return `<h2>Quillscan · Institutional Writing &amp; Integrity Review</h2><p>${warning} Readings can be wrong. Never rely on a score alone for a consequential decision.</p>
+ <p>${e(r.model)} · Risk: ${e(r.risk?.level||'Low')} · Status: ${e(r.review)}${r.reviewer?' · Reviewer: '+e(r.reviewer):''} · ${r.removed} words excluded · Quotes ${r.options.quotes?'excluded':'included'} · Bibliography ${r.options.refs?'excluded':'included'}</p>
  <small>Original text SHA-256 · ${e(r.hash)}</small>
  <h2>Model sections</h2>${r.windows.map(b=>'<article>Sentences '+b.first+'–'+b.last+' · '+index(b)+' · '+e(b.reason||b.band)+'<small>'+e(b.factors.map(f=>f.name+' '+f.effect).join(' · '))+'</small></article>').join('')}
  <p>Contributions in log odds. Positive values point toward AI examples. Negative values point toward human examples.</p>
- <h2>Writing statistics</h2><p>Mean sentence length · ${r.mean} words &nbsp; Sentence length SD · ${r.variation} words<br>Vocabulary diversity · ${r.diversity}% &nbsp; Citation markers · ${r.citations} &nbsp; Removed invisible characters · ${r.invisible}</p>
+ <h2>Integrity, Forensics &amp; Readability</h2><p>Mean sentence length · ${r.mean} words &nbsp; Sentence length SD · ${r.variation} words &nbsp; Vocabulary diversity · ${r.diversity}%<br>Flesch-Kincaid Grade · ${r.readability?.gradeLevel??'—'} &nbsp; Reading Ease · ${r.readability?.fleschEase??'—'} &nbsp; Forensics · ${e(r.forensics?.status||'Clean')} (Homoglyphs: ${r.forensics?.homoglyphCount??0}, Zero-width: ${r.forensics?.zeroWidth??0})<br>Citation markers · ${r.citations} &nbsp; PII findings · ${r.pii?.total??0}</p>
  <h2>Reviewer notes</h2><p>${e(r.note||'No notes added.')}</p>
- ${sourcePane(r)}
+ ${sourcePane(r,null)}
  <h2>Reviewed text</h2><p>Amber marks writing patterns. Mint marks words shared with references. Neither establishes authorship.</p>
  ${r.rows.map((x,i)=>'<article><small>Sentence '+(i+1)+'</small><p>'+(x.matched?marked(x):x.issues.length?'<mark>'+e(x.text.trim())+'</mark>':e(x.text.trim()))+'</p><small>'+e([...x.issues,x.matched?x.matched+' matched words · '+(x.sourceIds||[]).map(j=>r.matches[j].name).join(', '):'',r.comments[i]?'Reviewer · '+r.comments[i]:''].filter(Boolean).join(' · '))+'</small></article>').join('')}`
 }
@@ -98,14 +152,14 @@ export function display(list,position,back){
  <div class="layout analysis">
  <section><div class="bar between"><h2>Reviewed text</h2><select id="filter" aria-label="Highlight type"><option value="ai">AI highlights (Turnitin)</option><option value="match">Source matches</option><option value="pattern">Writing patterns</option><option value="signal">Model section</option><option value="">No highlights</option></select></div>
  <div class="paper" id="paper"></div><div id="evidence" hidden></div></section>
- <section><div class="tabs flex">${['Model','Sources','Writing','Notes'].map((s,i)=>'<button data-tab="'+i+'">'+s+'</button>').join('')}</div><div class="pane" id="pane"></div></section>
+ <section><div class="tabs flex">${['Model','Sources','Integrity','Notes'].map((s,i)=>'<button data-tab="'+i+'">'+s+'</button>').join('')}</div><div class="pane" id="pane"></div></section>
  </div><div class="print" id="printBody"></div>`
  if($('documentSelect'))$('documentSelect').onchange=ev=>display(list,+ev.target.value,back)
  $('edit').onclick=back
  $('save').onclick=async()=>{try{await storage('put',r);notify('Report saved on this device.')}catch{notify('Could not save locally. Export JSON to keep your review.')}}
  $('offline').onclick=()=>download('Quillscan-'+r.hash.slice(0,10)+'.html',standalone(r,overview(r),printable(r)),'text/html;charset=utf-8')
  $('json').onclick=()=>download('quillscan-'+r.hash.slice(0,10)+'.json',JSON.stringify({...r,warning},null,2),'application/json')
- $('csv').onclick=()=>download('quillscan-summary.csv',csv([['Document','SHA256','Date','Model','Eligible words','AI style index (not authorship probability)','Band','Overlap','Pattern sentences','Review status'],...list.map(a=>[a.name,a.hash,a.date,a.model,a.words,index(a.result),a.result.band,pct(a.matched,a.words),a.flags,a.review])]),'text/csv')
+ $('csv').onclick=()=>download('quillscan-summary.csv',csv([['Document','SHA256','Date','Model','Eligible words','AI style index (not authorship probability)','Band','Overlap','Near-match words','Risk','Grade level','Forensics','Review status','Reviewer'],...list.map(a=>[a.name,a.hash,a.date,a.model,a.words,index(a.result),a.result.band,pct(a.matched,a.words),a.nearWords??0,a.risk?.level||'',a.readability?.gradeLevel??'',a.forensics?.status||'',a.review,a.reviewer||''])]),'text/csv')
  $('print').onclick=()=>{$('printBody').innerHTML=printable(r);window.print()}
  window.onbeforeprint=()=>{if(!$('results').hidden)$('printBody').innerHTML=printable(r)}
  let block=0
@@ -143,11 +197,13 @@ export function display(list,position,back){
  $('paper').onkeydown=ev=>{if(['Enter',' '].includes(ev.key)){ev.preventDefault();ev.target.click()}}
  $('filter').onchange=paint
  function tab(i){
-  $('pane').innerHTML=[modelPane,sourcePane,writing,notes][i](r)
+  const panes=[()=>modelPane(r),()=>sourcePane(r,list),()=>integrityPane(r),()=>notes(r)]
+  $('pane').innerHTML=panes[i]()
   document.querySelectorAll('[data-tab]').forEach(b=>b.classList.toggle('active',+b.dataset.tab===i))
-  if(i===3){$('note').oninput=ev=>r.note=ev.target.value;$('review').onchange=ev=>r.review=ev.target.value}
+  if(i===3){$('note').oninput=ev=>r.note=ev.target.value;$('review').onchange=ev=>r.review=ev.target.value;$('reviewer').oninput=ev=>r.reviewer=ev.target.value}
   if(i!==3){$('filter').value=['ai','match','pattern'][i];paint()}
   $('pane').querySelectorAll('[data-row]').forEach(b=>b.onclick=()=>select(+b.dataset.row,true))
+  $('pane').querySelectorAll('[data-doc]').forEach(b=>b.onclick=()=>display(list,+b.dataset.doc,back))
   $('pane').querySelectorAll('[data-block]').forEach(b=>b.onclick=()=>{
    block=+b.dataset.block;$('filter').value='signal';paint()
    $('paper').children[r.windows[block].first-1].scrollIntoView({block:'center'})

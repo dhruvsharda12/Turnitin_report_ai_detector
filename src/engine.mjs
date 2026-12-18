@@ -1,5 +1,6 @@
 import model from './model.mjs'
 import {features,split,tokens,mean,sd} from './features.mjs'
+import {extractReferences,paragraphHeatmap,readabilityMetrics,riskSummary,scanForensics,scanPII,scanPolicyTerms} from './integrity.mjs'
 export {model}
 const round=x=>Math.round(x*100)/100
 export function classify(text) {
@@ -144,10 +145,19 @@ export function analyze(text,index,options={}){
  }
  const aiCoverage=result.score===null?null:round(100*windows.filter(b=>b.score!==null&&b.score>=.8).reduce((s,b)=>s+b.words,0)/w.length)
  const nearWords=matches.length?rows.reduce((s,r)=>s+(r.near?r.n:0),0):null
+ const readability=readabilityMetrics(body,rows.length,w)
+ const forensics=scanForensics(text)
+ const pii=scanPII(text)
+ const extractedRefs=extractReferences(text)
+ const paragraphs=paragraphHeatmap(body,classify)
+ const policyHits=scanPolicyTerms(body,options.policyTerms)
+ const matchedCount=matches.length?covered.reduce((a,b)=>a+b,0):null
+ const risk=riskSummary({result,matched:matchedCount,words:w.length,forensics,pii,nearWords})
  return {model:model.version,options,words:w.length,removed:Math.max(0,tokens(text).length-w.length),
   sentences:rows.length,mean:round(mean(lengths)),variation:round(sd(lengths)),diversity:round(features(body)['Vocabulary variety']*100),
   invisible:(text.match(/[\u200b-\u200f\u202a-\u202e\u2060\ufeff]/g)||[]).length,
   citations:(body.match(/\[\d+(?:[,– -]+\d+)*\]|\([^()\n]{1,70}\b(?:19|20)\d{2}[a-z]?\)/g)||[]).length,
-  flags:rows.filter(r=>r.issues.length).length,matched:matches.length?covered.reduce((a,b)=>a+b,0):null,
-  nearWords,aiCoverage,matches,rows,windows,result}
+  flags:rows.filter(r=>r.issues.length).length,matched:matchedCount,
+  nearWords,aiCoverage,readability,forensics,pii,extractedRefs,paragraphs,policyHits,risk,
+  matches,rows,windows,result}
 }

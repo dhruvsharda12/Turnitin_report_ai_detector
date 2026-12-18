@@ -1,6 +1,6 @@
 # Quillscan
 
-**An English writing review workspace for educators and editorial teams.** Run a trained classifier locally, inspect its strongest signals, check exact overlap against supplied texts, and record a human review.
+**An institutional & enterprise English writing review workspace.** Run a trained AI classifier (plus optional Hugging Face neural scoring), inspect paragraph heatmaps, check exact and paraphrase overlap against OpenAlex, CrossRef, arXiv, Wikipedia, and local/batch sources, verify cited DOIs/references, and run anti-evasion forensics and PII pre-flight scans.
 
 > Experimental research software. A model score cannot establish who wrote a document. Discuss the evidence with the author. Never use a score alone to grade, discipline, hire or reject someone. Quillscan is independent of Turnitin.
 

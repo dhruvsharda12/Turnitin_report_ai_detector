@@ -1,5 +1,6 @@
 import {tokens} from './features.mjs'
 import {readFile} from './files.mjs'
+import {redactPII,scanPII} from './integrity.mjs'
 import {icon,$,escape as esc,notify,modal,page,storage,sample} from './ui.mjs'
 import {display} from './report.mjs'
 document.querySelectorAll('[data-icon]').forEach(n=>n.insertAdjacentHTML('afterbegin',icon(n.dataset.icon)))
@@ -35,11 +36,25 @@ function refresh(){
   $(id).querySelectorAll('button').forEach(b=>b.onclick=()=>{list.splice(+b.dataset.id,1);refresh()})
  }
  $('peerLabel').hidden=total<2
+ if(total>1&&!$('peers').dataset.touched)$('peers').checked=true
  $('sizeLabel').hidden=!sources.length&&!$('webCheck').checked&&!(total>1&&$('peers').checked)
- const online=$('webCheck').checked||$('neural').checked
+ const online=$('webCheck').checked||$('neural').checked||$('verifyRefs').checked
  $('privacyBadge').lastChild.textContent=online?'Local parsing · Optional web/AI check':'Processed on this device'
+ const pii=text.value?scanPII(text.value):{total:0}
+ $('piiAlert').hidden=!pii.total
+ $('redactBtn').hidden=!pii.total
+ if(pii.total)$('piiAlert').textContent=pii.total+' PII detected'
 }
-$('peers').onchange=$('webCheck').onchange=$('neural').onchange=refresh
+$('peers').onchange=()=>{ $('peers').dataset.touched='1'; refresh() }
+$('webCheck').onchange=$('neural').onchange=$('verifyRefs').onchange=refresh
+$('preset').onchange=()=>{
+ const p=$('preset').value
+ if(p==='college'){$('size').value='8';$('refs').checked=true;$('quotes').checked=false;$('verifyRefs').checked=true;$('webCheck').checked=true}
+ else if(p==='enterprise'){$('size').value='5';$('refs').checked=false;$('quotes').checked=false;$('verifyRefs').checked=false;$('webCheck').checked=true}
+ else{$('size').value='5';$('refs').checked=true;$('quotes').checked=true;$('verifyRefs').checked=true;$('webCheck').checked=true}
+ refresh()
+}
+$('redactBtn').onclick=()=>{text.value=redactPII(text.value);notify('Sensitive PII redacted from draft.');refresh()}
 text.oninput=refresh
 $('sample').onclick=()=>{
  if(text.value&&!confirm('Replace this draft with the sample?'))return
@@ -93,11 +108,11 @@ function stop(){
  for(const el of document.querySelectorAll('#compose button:not(#analyze),#compose input,#compose textarea,#compose select,nav button'))el.disabled=false
  refresh()
 }
-async function fetchWebSources(batch,signal){
+async function fetchWebSources(batch,providers,signal){
  const warnings=[]
  const out=await Promise.all(batch.map(async doc=>{
   try{
-   const res=await fetch('/api/similarity',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({text:doc.text.slice(0,25000),maxQueries:4}),signal})
+   const res=await fetch('/api/similarity',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({text:doc.text.slice(0,25000),maxQueries:4,providers}),signal})
    if(!res.ok)return {...doc,extraSources:[]}
    const data=await res.json()
    if(Array.isArray(data.warnings))warnings.push(...data.warnings)
@@ -122,13 +137,27 @@ async function enrichNeural(reports,signal){
   }
  }))
 }
+async function verifyDocumentCitations(reports,signal){
+ await Promise.all(reports.map(async r=>{
+  const refs=r.extractedRefs?.references||[]
+  if(!refs.length)return
+  try{
+   const res=await fetch('/api/verify-citations',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({references:refs}),signal})
+   if(res.ok)r.citationChecks=(await res.json()).results||[]
+  }catch(e){
+   if(e.name==='AbortError')throw e
+  }
+ }))
+}
 $('analyze').onclick=async()=>{
  if(worker||aborted){stop();return}
  const rawBatch=[...docs]
  if(text.value.trim())rawBatch.unshift({name:$('name').value.trim()||'Untitled document',text:text.value})
  if(!rawBatch.length){text.focus();return notify('Paste text or upload a file to start.')}
  if(rawBatch.length>10)return notify('Maximum 10 documents.')
- const options={peers:rawBatch.length>1&&$('peers').checked,refs:$('refs').checked,quotes:$('quotes').checked,size:+$('size').value,webCheck:$('webCheck').checked,neural:$('neural').checked}
+ const preset=$('preset').value
+ const providers=preset==='research'?['openalex','crossref','arxiv']:preset==='enterprise'?['openalex','crossref','wikipedia']:['openalex','crossref','arxiv','wikipedia']
+ const options={preset,providers,peers:rawBatch.length>1&&$('peers').checked,refs:$('refs').checked,quotes:$('quotes').checked,size:+$('size').value,webCheck:$('webCheck').checked,neural:$('neural').checked,verifyRefs:$('verifyRefs').checked,policyTerms:$('policyTerms').value}
  const errors=[],completed=[]
  aborted=new AbortController()
  const signal=aborted.signal
@@ -137,8 +166,8 @@ $('analyze').onclick=async()=>{
  let batch=rawBatch
  try{
   if(options.webCheck){
-   $('hint').textContent='Searching OpenAlex & Wikipedia sources…'
-   const web=await fetchWebSources(rawBatch,signal)
+   $('hint').textContent='Searching OpenAlex, CrossRef, arXiv & Wikipedia…'
+   const web=await fetchWebSources(rawBatch,providers,signal)
    batch=web.batch
    if(web.warnings.length)errors.push(...web.warnings)
   }
@@ -154,9 +183,11 @@ $('analyze').onclick=async()=>{
   if(data.error)errors.push(data.error)
   if(data.done||data.fatal){
    worker?.terminate();worker=null
-   if(completed.length&&options.neural&&!signal.aborted){
-    $('hint').textContent='Checking neural AI signal…'
-    try{await enrichNeural(completed,signal)}catch(e){if(e.name==='AbortError'){stop();return}}
+   if(completed.length&&!signal.aborted){
+    const tasks=[]
+    if(options.neural){$('hint').textContent='Running neural & citation checks…';tasks.push(enrichNeural(completed,signal))}
+    if(options.verifyRefs)tasks.push(verifyDocumentCitations(completed,signal))
+    try{if(tasks.length)await Promise.all(tasks)}catch(e){if(e.name==='AbortError'){stop();return}}
    }
    stop()
    if(completed.length){last=completed;$('resume').hidden=false;display(completed,0,compose)}
@@ -169,15 +200,21 @@ $('history').onclick=async()=>{
  try{
   const list=(await storage('getAll')).map(saved=>last.find(x=>x.id===saved.id)||saved).sort((a,b)=>b.date.localeCompare(a.date))
   page('saved')
-  $('saved').innerHTML='<div class="intro between"><div><h1>Saved reports</h1><p>Stored on this browser only. Deleting browser data removes these reports.</p></div><button class="primary" id="newScan">New analysis</button></div><section>'+
-  (list.length?list.map((r,i)=>'<div class="item between"><div><strong>'+esc(r.name)+'</strong><br><small>'+esc(new Date(r.date).toLocaleString())+' · '+r.words+' words · '+esc(r.review)+'</small></div><div class="flex"><button data-open="'+i+'">Open report</button><button aria-label="Delete report" data-del="'+i+'">'+icon('trash')+'</button></div></div>').join(''):'<p style="padding:32px 0">No saved reports yet. Choose Save in a report to keep it here.</p>')+'</section>'
+  $('saved').innerHTML='<div class="intro between"><div><h1>Saved reports</h1><p>Stored on this browser only. Deleting browser data removes these reports.</p></div><button class="primary" id="newScan">New analysis</button></div><section><div class="between saved-bar" style="gap:12px;padding:12px 0;border-bottom:1px solid var(--line);flex-wrap:wrap"><input id="savedSearch" class="field" style="flex:1;min-width:190px;margin:0" placeholder="Search by title or SHA-256…" aria-label="Search saved reports"><select id="savedFilter" aria-label="Filter by status"><option value="">All statuses</option><option>Pending</option><option>Discuss with author</option><option>Reviewed</option><option>Flagged</option></select></div><div id="savedItems"></div></section>'
   $('newScan').onclick=compose
-  $('saved').querySelectorAll('[data-open]').forEach(b=>b.onclick=()=>display([list[+b.dataset.open]],0,compose))
-  $('saved').querySelectorAll('[data-del]').forEach(b=>b.onclick=async()=>{
-   if(confirm('Permanently delete this saved report?')){
-    try{const id=list[+b.dataset.del].id;await storage('delete',id);last=last.filter(item=>item.id!==id);$('resume').hidden=!last.length;$('results').replaceChildren();window.onbeforeprint=null;$('history').click()}catch{notify('Unable to delete report.')}
-   }
-  })
+  function renderSaved(){
+   const q=$('savedSearch').value.trim().toLowerCase(),st=$('savedFilter').value
+   const rows=list.map((r,idx)=>({r,idx})).filter(({r})=>(!st||r.review===st)&&(!q||r.name.toLowerCase().includes(q)||(r.hash||'').toLowerCase().includes(q)))
+   $('savedItems').innerHTML=rows.length?rows.map(({r,idx})=>'<div class="item between"><div><strong>'+esc(r.name)+'</strong><br><small>'+esc(new Date(r.date).toLocaleString())+' · '+r.words+' words · '+esc(r.review)+(r.risk?' · '+esc(r.risk.level)+' risk':'')+'</small></div><div class="flex"><button data-open="'+idx+'">Open report</button><button aria-label="Delete report" data-del="'+idx+'">'+icon('trash')+'</button></div></div>').join(''):'<p style="padding:32px 0">No matching saved reports.</p>'
+   $('savedItems').querySelectorAll('[data-open]').forEach(b=>b.onclick=()=>display([list[+b.dataset.open]],0,compose))
+   $('savedItems').querySelectorAll('[data-del]').forEach(b=>b.onclick=async()=>{
+    if(confirm('Permanently delete this saved report?')){
+     try{const id=list[+b.dataset.del].id;await storage('delete',id);last=last.filter(item=>item.id!==id);$('resume').hidden=!last.length;$('results').replaceChildren();window.onbeforeprint=null;$('history').click()}catch{notify('Unable to delete report.')}
+    }
+   })
+  }
+  $('savedSearch').oninput=$('savedFilter').onchange=renderSaved
+  renderSaved()
  }catch{notify('Browser storage is unavailable. Use JSON export instead.')}
 }
 refresh()
