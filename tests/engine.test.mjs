@@ -93,3 +93,17 @@ test('worker removes self comparisons and hashes the unfiltered text',async()=>{
  assert.equal(events[0].report.matches[0].name,'Submission 2 · Second')
  assert.equal(events[0].report.hash,'5bb86455488a4e0825ca8b41bbf0d8f5413313a229d1daad8756f63c9bdf2d8f')
 })
+import {marked,standalone} from '../src/export.mjs'
+import {pdfLines} from '../src/files.mjs'
+test('matching spans retain punctuation and leave unrelated words plain',()=>{
+ const r=check(sample,[{name:'Source',text:'on Monday morning I stood by the library'}])
+ assert.equal(marked(r.rows[0]),'At eight <mark class="match">on Monday morning, I stood by the library</mark> gate and counted bicycles. ')
+})
+test('PDF line joins preserve a standalone references heading',()=>{
+ const items=['Body','continues','References','Some source'].map(str=>({str,hasEOL:true}))
+ assert.equal(clean(pdfLines(items),{refs:true}).trim(),'Body continues')
+})
+test('standalone report protects the title and contains no scripts',()=>{
+ const html=standalone({name:'</title><script>bad()</script>',date:'2026',words:250,sentences:10},'Summary','Details')
+ assert.ok(html.includes('&lt;script&gt;')&&!html.includes('<script>'))
+})

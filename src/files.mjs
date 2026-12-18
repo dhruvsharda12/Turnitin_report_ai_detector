@@ -41,7 +41,7 @@ async function pdf(buffer){
   for(let i=1;i<=doc.numPages;i++){
    const page=await doc.getPage(i)
    const items=(await page.getTextContent()).items
-   const text=items.map(x=>x.str||'').join(' ').replace(/\s+/g,' ').trim()
+   const text=pdfLines(items)
    total+=text.length
    if(total>150000)throw Error()
    if(!text&&items.length===0)pages.push('')
@@ -62,4 +62,12 @@ export async function readFile(file){
  if(!text.trim()||text.includes('\x00'))throw Error('No readable text. Scan-only PDFs need OCR first.')
  if(text.length>150000)throw Error('Limit each document to 150,000 characters.')
  return {name:file.name,text}
+}
+
+// Keep standalone reference headings without treating each wrapped line as a sentence.
+export function pdfLines(items){
+ const lines=items.map(x=>(x.str||'')+(x.hasEOL?'\n':' ')).join('').split('\n')
+ return lines.map(l=>l.trim().replace(/\s+/g,' ')).filter(Boolean).map(l=>
+  /^(references|bibliography|works cited):?$/i.test(l)?'\n'+l+'\n':l
+ ).join(' ').trim()
 }

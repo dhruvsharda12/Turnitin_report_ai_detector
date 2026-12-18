@@ -45,3 +45,23 @@ Open [localhost on port 8080](http://127.0.0.1:8080). If your system uses the co
 The browser code is in **src/**. The build copies PDF.js and its license from the pinned npm package. The **training/** directory contains reproducible training and evaluation scripts. See [the model card](MODEL_CARD.md) for dataset revisions, validation, risks and interpretation.
 
 Run **npm test** for deterministic regression tests covering model parity, withholding, extraction errors, exclusions, overlap, batch isolation, document fingerprints and text escaping.
+
+## Report and deployment checks
+
+The **Offline report** button downloads a standalone, script-free HTML file that opens without a Quillscan account or network connection. Like a printed review, it contains document text, source details and reviewer notes. The mint source marks show exact matched spans. Older saved records without span data retain whole-sentence highlighting.
+
+Both Vercel and Render serve the same static site. Each origin has its own browser storage. Moving between them will not transfer previously saved reviews. The Vercel configuration runs the unit tests before building. For Render use Node 24, publish **dist**, and set the build command to **npm install --omit=optional --ignore-scripts && npm test && npm run build**.
+
+### Browser acceptance suite
+
+Run only on an isolated local test origin with an empty browser profile. The suite creates and deletes a synthetic saved review. It inspects downloadable content and print markup without sending print jobs. In addition to the normal build tools, install python-docx and reportlab for the test fixtures.
+
+~~~sh
+npm run build
+node -e "import('./src/ui.mjs').then(x=>process.stdout.write(x.sample))" > dist/text
+python tests/fixtures.py
+cp tests/browser.html dist/
+python -m http.server 8080 --bind 127.0.0.1 --directory dist
+~~~
+
+Open http://127.0.0.1:8080/browser.html and wait for **COMPLETE**. Run **npm run build** again to remove the temporary fixtures before deployment.

@@ -68,6 +68,16 @@ export function analyze(text,index,options={}){
   if(!parts.length){pending+=s;continue}
   const n=parts.length
   const row={text:pending+s,n,issues:[],matched:covered.slice(offset,offset+n).reduce((a,b)=>a+b,0)}
+  row.spans=[]
+  if(row.matched){
+   const units=[...row.text.matchAll(/[\p{L}\p{N}]+(?:['’\-][\p{L}\p{N}]+)*/gu)]
+   for(let j=0;j<units.length;j++){
+    if(!covered[offset+j])continue
+    const start=units[j].index,end=start+units[j][0].length
+    if(j&&covered[offset+j-1])row.spans.at(-1)[1]=end
+    else row.spans.push([start,end])
+   }
+  }
   row.sourceIds=[]
   if(row.matched)bySource.forEach((mask,id)=>{
    if(mask.subarray(offset,offset+n).includes(1))row.sourceIds.push(id)

@@ -123,3 +123,9 @@ select{appearance:none;padding-right:32px;background:white url("data:image/svg+x
  .print h2{margin-top:20px;break-after:avoid}.card{padding:12px;box-shadow:none}.card strong{font-size:16px}.cards{break-inside:avoid;grid-template-columns:1.25fr 1fr 1fr}.card:first-child{grid-column:auto}.print article{break-inside:avoid;margin:10px 0}.print small{display:block}.print mark{background:#ffefc0}.print .match{background:#bcf1e4}#results h1{font-size:19pt}
 }
 @media print{.print button{display:none}}
+mark.match{background:#bdeee4;color:inherit}
+.print small{overflow-wrap:anywhere}
+#results .intro>div{min-width:0}
+#queue{flex:1;max-height:510px}
+#saved .item>div{min-width:0}
+@media(max-width:420px){.bar{padding-inline:10px}#name{width:118px}.actions{row-gap:8px}.actions button{font-size:14px}.card{padding:13px}.card strong{font-size:18px}.tabs button{padding:9px 5px}.foot{gap:3px}.foot button{white-space:nowrap}}

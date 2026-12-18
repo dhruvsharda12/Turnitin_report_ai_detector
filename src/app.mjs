@@ -21,7 +21,7 @@ $('method').onclick=()=>modal('About this analysis',`
  <h3>Privacy</h3><p>Files are parsed in this tab. PDF extraction reads text layers only. Check for missing pages, columns or figures. Saved reports include eligible text and notes in this browser, without app-level encryption. Use a private device and delete saved reports after review.</p>`)
 function refresh(){
  const n=tokens(text.value).length
- $('counts').textContent=n.toLocaleString()+' words · '+text.value.length.toLocaleString()+' characters'
+ $('counts').textContent=docs.length?(docs.length+Number(!!text.value.trim()))+' documents · '+(n+docs.reduce((a,d)=>a+tokens(d.text).length,0)).toLocaleString()+' words':n.toLocaleString()+' words · '+text.value.length.toLocaleString()+' characters'
  $('drop').hidden=!!text.value||docs.length>0
  $('clear').hidden=!text.value&&!docs.length
  $('queue').hidden=!docs.length
@@ -66,7 +66,7 @@ async function ingest(files,source){
  if(busy||worker)return notify('Wait for the current operation to finish.')
  const list=source?sources:docs
  if(files.length+list.length+(!source&&text.value.trim()?1:0)>10)return notify('Maximum 10 documents and 10 references.')
- busy=true;$('analyze').disabled=true
+ busy=true;$('analyze').disabled=true;$('sample').disabled=true;$('clear').disabled=true
  const errors=[]
  for(const file of files){
   $('hint').textContent='Reading '+file.name+'…'
@@ -76,7 +76,7 @@ async function ingest(files,source){
    else list.push(x)
   }catch(e){errors.push(file.name+' — '+e.message)}
  }
- busy=false;$('analyze').disabled=false;$('hint').textContent='50+ words for writing patterns'
+ busy=false;$('analyze').disabled=false;$('sample').disabled=false;$('clear').disabled=false;$('hint').textContent='50+ words for writing patterns'
  if(errors.length)notify(errors.join('\n'))
  refresh()
 }
@@ -116,7 +116,7 @@ $('analyze').onclick=()=>{
 }
 $('history').onclick=async()=>{
  try{
-  const list=(await storage('getAll')).sort((a,b)=>b.date.localeCompare(a.date))
+  const list=(await storage('getAll')).map(saved=>last.find(x=>x.id===saved.id)||saved).sort((a,b)=>b.date.localeCompare(a.date))
   page('saved')
   $('saved').innerHTML='<div class="intro between"><div><h1>Saved reports</h1><p>Stored on this browser only. Deleting browser data removes these reports.</p></div><button class="primary" id="newScan">New analysis</button></div><section>'+
   (list.length?list.map((r,i)=>'<div class="item between"><div><strong>'+esc(r.name)+'</strong><br><small>'+esc(new Date(r.date).toLocaleString())+' · '+r.words+' words · '+esc(r.review)+'</small></div><div class="flex"><button data-open="'+i+'">Open report</button><button aria-label="Delete report" data-del="'+i+'">'+icon('trash')+'</button></div></div>').join(''):'<p style="padding:32px 0">No saved reports yet. Choose Save in a report to keep it here.</p>')+'</section>'

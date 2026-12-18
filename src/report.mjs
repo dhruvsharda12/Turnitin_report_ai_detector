@@ -1,3 +1,4 @@
+import {marked,standalone} from './export.mjs'
 import {icon,$,escape as e,notify,page,storage,download} from './ui.mjs'
 const pct=(n,total)=>n===null?'No sources':(100*n/total).toFixed(1)+'%'
 const index=r=>r.score===null?'—':(100*r.score).toFixed(1)
@@ -21,7 +22,7 @@ function modelPane(r){
  '<p>Positive values push the model toward AI examples. Negative values push toward human examples. Values are contributions in log odds. Select a sentence range to locate it.</p>'
 }
 function sourcePane(r){
- return '<h3>Source matches</h3><p>Matched runs of '+r.options.size+' or more words, ignoring case and punctuation. Highlighting covers entire affected sentences. Overlaps count once in the total.</p>'+
+ return '<h3>Source matches</h3><p>Matched runs of '+r.options.size+' or more words, ignoring case and punctuation. Mint highlights show the matching words. Overlaps count once in the total.</p>'+
  (r.matches.map((m,j)=>'<div class="item"><b>'+e(m.name)+'</b>'+line(m.words+' words',pct(m.words,r.words))+(m.excerpt?'<small>First match in context · …'+e(m.excerpt)+'…</small><button class="outline full" data-row="'+r.rows.findIndex(x=>(x.sourceIds||[]).includes(j))+'">Show first match</button>':'')+'</div>').join('')||'<p>No references supplied. Add sources in the analyzer and run again.</p>')+
  '<p>Only provided references are compared. Properly attributed quotations may also match.</p>'
 }
@@ -43,16 +44,17 @@ function printable(r){
  <small>Original text SHA-256 · ${e(r.hash)}</small>
  <h2>Model sections</h2>${r.windows.map(b=>'<article>Sentences '+b.first+'–'+b.last+' · '+index(b)+' · '+e(b.reason||b.band)+'<small>'+e(b.factors.map(f=>f.name+' '+f.effect).join(' · '))+'</small></article>').join('')}
  <p>Contributions in log odds. Positive values point toward AI examples. Negative values point toward human examples.</p>
+ <h2>Writing statistics</h2><p>Mean sentence length · ${r.mean} words &nbsp; Sentence length SD · ${r.variation} words<br>Vocabulary diversity · ${r.diversity}% &nbsp; Citation markers · ${r.citations} &nbsp; Removed invisible characters · ${r.invisible}</p>
  <h2>Reviewer notes</h2><p>${e(r.note||'No notes added.')}</p>
  ${sourcePane(r)}
- <h2>Reviewed text</h2><p>Amber marks writing patterns. Mint marks sentences with reference matches. Neither establishes authorship.</p>
- ${r.rows.map((x,i)=>'<article><small>Sentence '+(i+1)+'</small><p>'+(x.matched||x.issues.length?'<mark class="'+(x.matched?'match':'')+'">'+e(x.text.trim())+'</mark>':e(x.text.trim()))+'</p><small>'+e([...x.issues,x.matched?x.matched+' matched words · '+(x.sourceIds||[]).map(j=>r.matches[j].name).join(', '):'',r.comments[i]?'Reviewer · '+r.comments[i]:''].filter(Boolean).join(' · '))+'</small></article>').join('')}`
+ <h2>Reviewed text</h2><p>Amber marks writing patterns. Mint marks words shared with references. Neither establishes authorship.</p>
+ ${r.rows.map((x,i)=>'<article><small>Sentence '+(i+1)+'</small><p>'+(x.matched?marked(x):x.issues.length?'<mark>'+e(x.text.trim())+'</mark>':e(x.text.trim()))+'</p><small>'+e([...x.issues,x.matched?x.matched+' matched words · '+(x.sourceIds||[]).map(j=>r.matches[j].name).join(', '):'',r.comments[i]?'Reviewer · '+r.comments[i]:''].filter(Boolean).join(' · '))+'</small></article>').join('')}`
 }
 export function display(list,position,back){
  const r=list[position]
  page('results')
  $('results').innerHTML=`<div class="intro between"><div><h1>${e(r.name)}</h1><p>${e(new Date(r.date).toLocaleString())} · ${r.words} eligible words · ${e(r.model)}</p></div>
- <div class="actions flex"><button id="edit">${icon('edit')}Analyzer</button><button id="save" class="outline">${icon('save')}Save</button><button id="json" class="outline">JSON</button><button id="csv" class="outline">CSV</button><button class="primary" id="print">${icon('print')}Print / PDF</button></div></div>
+ <div class="actions flex"><button id="edit">${icon('edit')}Analyzer</button><button id="save" class="outline">${icon('save')}Save</button><button id="offline" class="outline">Offline report</button><button id="json" class="outline">JSON</button><button id="csv" class="outline">CSV</button><button class="primary" id="print">${icon('print')}Print / PDF</button></div></div>
  ${list.length>1?'<select id="documentSelect" aria-label="Select report">'+list.map((a,i)=>'<option value="'+i+'" '+(i===position?'selected':'')+'>'+(i+1)+' / '+list.length+' · '+e(a.name)+'</option>').join('')+'</select>':''}
  ${overview(r)}
  <div class="notice flex" style="margin:16px 0">${icon('info')}${warning}</div>
@@ -64,6 +66,7 @@ export function display(list,position,back){
  if($('documentSelect'))$('documentSelect').onchange=ev=>display(list,+ev.target.value,back)
  $('edit').onclick=back
  $('save').onclick=async()=>{try{await storage('put',r);notify('Report saved on this device.')}catch{notify('Could not save locally. Export JSON to keep your review.')}}
+ $('offline').onclick=()=>download('Quillscan-'+r.hash.slice(0,10)+'.html',standalone(r,overview(r),printable(r)),'text/html;charset=utf-8')
  $('json').onclick=()=>download('quillscan-'+r.hash.slice(0,10)+'.json',JSON.stringify({...r,warning},null,2),'application/json')
  $('csv').onclick=()=>download('quillscan-summary.csv',csv([['Document','SHA256','Date','Model','Eligible words','AI style index (not authorship probability)','Band','Overlap','Pattern sentences','Review status'],...list.map(a=>[a.name,a.hash,a.date,a.model,a.words,index(a.result),a.result.band,pct(a.matched,a.words),a.flags,a.review])]),'text/csv')
  $('print').onclick=()=>{$('printBody').innerHTML=printable(r);window.print()}
@@ -71,9 +74,10 @@ export function display(list,position,back){
  let block=0
  function paint(){
   const mode=$('filter').value,b=r.windows[block]
+  $('evidence').hidden=true
   $('paper').innerHTML=r.rows.map((row,i)=>{
-   const highlight=mode==='pattern'?row.issues.length:mode==='match'?row.matched:mode==='signal'&&i>=b.first-1&&i<b.last
-   return '<span tabindex="0" role="button" data-i="'+i+'" class="'+(highlight?mode:'')+(r.comments[i]?' commented':'')+'">'+e(row.text)+'</span>'
+   const highlight=mode==='pattern'?row.issues.length:mode==='match'?false:mode==='signal'&&i>=b.first-1&&i<b.last
+   return '<span tabindex="0" role="button" data-i="'+i+'" class="'+(highlight?mode:'')+(r.comments[i]?' commented':'')+'">'+(mode==='match'?marked(row):e(row.text))+'</span>'
   }).join('')
  }
  function select(i,scroll){
@@ -87,18 +91,19 @@ export function display(list,position,back){
    if(ev.target.value.trim())r.comments[i]=ev.target.value
    else delete r.comments[i]
    el.classList.toggle('commented',!!r.comments[i])
+   if($('note'))tab(3)
   }
   $('dismiss').onclick=()=>{$('evidence').hidden=true;el.classList.remove('selected')}
   if($('evidence').getBoundingClientRect().bottom>innerHeight)$('evidence').scrollIntoView({block:'nearest'})
  }
- $('paper').onclick=ev=>{if(ev.target.dataset.i!==undefined)select(+ev.target.dataset.i,false)}
+ $('paper').onclick=ev=>{const span=ev.target.closest('[data-i]');if(span)select(+span.dataset.i,false)}
  $('paper').onkeydown=ev=>{if(['Enter',' '].includes(ev.key)){ev.preventDefault();ev.target.click()}}
  $('filter').onchange=paint
  function tab(i){
   $('pane').innerHTML=[modelPane,sourcePane,writing,notes][i](r)
   document.querySelectorAll('[data-tab]').forEach(b=>b.classList.toggle('active',+b.dataset.tab===i))
   if(i===3){$('note').oninput=ev=>r.note=ev.target.value;$('review').onchange=ev=>r.review=ev.target.value}
-  if(i===1||i===2){$('filter').value=i===1?'match':'pattern';paint()}
+  if(i!==3){$('filter').value=['signal','match','pattern'][i];paint()}
   $('pane').querySelectorAll('[data-row]').forEach(b=>b.onclick=()=>select(+b.dataset.row,true))
   $('pane').querySelectorAll('[data-block]').forEach(b=>b.onclick=()=>{
    block=+b.dataset.block;$('filter').value='signal';paint()
@@ -106,5 +111,5 @@ export function display(list,position,back){
   })
  }
  document.querySelectorAll('[data-tab]').forEach(b=>b.onclick=()=>tab(+b.dataset.tab))
- paint();tab(0)
+ tab(0);$('filter').value='pattern';paint()
 }

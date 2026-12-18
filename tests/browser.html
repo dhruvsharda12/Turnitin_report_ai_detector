@@ -1,0 +1,93 @@
+<!doctype html><meta charset="utf-8"><title>Quillscan acceptance checks</title>
+<h1>Quillscan browser checks</h1><pre id="out"></pre><iframe src="./index.html" height="760" width="1280"></iframe>
+<script type="module">
+const frame=document.querySelector('iframe'),out=document.querySelector('pre')
+const wait=()=>new Promise(r=>requestAnimationFrame(r))
+const check=(ok,name)=>{if(!ok)throw Error(name);out.textContent+='PASS '+name+'\n'}
+async function until(fn){
+ for(let n=0;n<300;n++){if(fn())return;await wait()}
+ throw Error('Timeout '+fn)
+}
+const d=()=>frame.contentDocument,$=id=>d().getElementById(id)
+const click=id=>$(id).click()
+const fill=(id,value)=>{$(id).value=value;$(id).dispatchEvent(new Event('input'))}
+const analyze=async()=>{click('analyze');await until(()=>!$('results').hidden)}
+const files=async list=>{
+ const t=new DataTransfer()
+ for(const f of list)t.items.add(f)
+ click('add')
+ $('picker').files=t.files
+ $('picker').dispatchEvent(new Event('change'))
+ await until(()=>!$('analyze').disabled)
+}
+const views=async label=>{
+ for(const width of [320,390,768,1280]){
+  frame.width=width;await wait()
+  const extra=d().documentElement.scrollWidth-width
+  check(extra<=1,label+' width '+width+' overflow '+extra)
+ }
+}
+try{
+ await until(()=>$('sample')?.onclick)
+ const w=frame.contentWindow
+ const errors=[]
+ w.addEventListener('error',ev=>errors.push(ev.message))
+ const downloads=[]
+ w.URL.createObjectURL=b=>{downloads.push(b);return 'blob:fixture'}
+ w.HTMLAnchorElement.prototype.click=()=>{}
+ w.print=()=>{}
+ click('method');check($('modal').open,'methodology');click('close')
+ click('analyze');check($('message').textContent.includes('Paste text'),'empty validation')
+ click('sample');const raw=$('text').value
+ fill('name','=test <a> draft')
+ click('source');fill('refText','on Monday morning I stood by the library');click('accept')
+ await views('editor')
+ await analyze()
+ const tab=i=>d().querySelector('[data-tab="'+i+'"]').click()
+ tab(1);d().querySelector('[data-row]').click()
+ check(d().querySelector('#paper mark').textContent==='on Monday morning, I stood by the library','precise source highlight')
+ fill('comment','Check notebook')
+ tab(3);fill('note','Reviewer <script>untrusted<\/script>')
+ click('save');await until(()=>$('message').textContent.includes('saved on'))
+ click('history');await until(()=>d().querySelector('[data-open]'))
+ d().querySelector('[data-open]').click();tab(3)
+ check($('note').value.includes('untrusted'),'save and recover')
+ fill('note','Revised notes');click('save');click('home');click('resume');tab(3)
+ check($('note').value==='Revised notes','reopened edits retained')
+ click('json');click('csv');click('offline');click('print')
+ const [json,csv,html]=await Promise.all(downloads.map(b=>b.text()))
+ check(JSON.parse(json).comments[0]==='Check notebook','JSON comments')
+ check(csv.includes('"\'=test'),'CSV formula protection')
+ check(html.includes('Check notebook')&&!html.includes('<script>')&&html.includes('Revised notes'),'offline export')
+ check($('printBody').textContent.includes('Check notebook'),'printable report')
+ tab(2);d().querySelector('[data-row]').click()
+ check(!$('evidence').hidden,'writing evidence')
+ tab(0);d().querySelector('[data-block]').click()
+ check(!!d().querySelector('#paper .signal'),'model navigation')
+ await views('report')
+ click('history');await until(()=>!$('saved').hidden)
+ const saved=[...d().querySelectorAll('[data-del]')].find(b=>b.parentElement.parentElement.innerText.includes('=test <a> draft'))
+ w.confirm=()=>true
+ saved.click();await until(()=>!saved.isConnected)
+ check(!d().querySelector('#saved').innerText.includes('=test <a> draft'),'delete test report')
+ click('home');click('clear')
+ await files(['one.md','two.txt'].map(name=>new File([raw],name)))
+ $('peers').checked=true;await analyze()
+ check($('results').innerText.includes('100.0%'),'batch overlap')
+ $('documentSelect').value=1;$('documentSelect').onchange({target:$('documentSelect')})
+ check($('results').innerText.includes('two.txt'),'batch switch')
+ click('home');click('clear')
+ fill('text',raw+' “excluded phrase”\nReferences\nSome source')
+ $('quotes').checked=true;await analyze()
+ check($('results').innerText.includes('225 eligible'),'exclusions')
+ for(const ext of ['pdf','docx']){
+  click('home');click('clear')
+  const name='example.'+ext
+  await files([new File([await (await fetch(name)).blob()],name)])
+  check($('text').value.includes('References'),ext+' import')
+  await analyze();check($('results').innerText.includes('225 eligible'),ext+' bibliography')
+ }
+ check(!errors.length,'no browser errors '+errors.join(','))
+ out.textContent+='COMPLETE'
+}catch(err){out.textContent+='FAIL '+err.stack}
+</script>
