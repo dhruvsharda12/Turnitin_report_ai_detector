@@ -3,7 +3,7 @@ import { readJsonBody, sendJson } from './_http.mjs'
 const DEFAULT_MODEL = 'openai-community/roberta-base-openai-detector'
 const TIMEOUT_MS = 6000
 
-function parseHfResult(raw) {
+export function parseHfResult(raw) {
   const list = Array.isArray(raw?.[0]) ? raw[0] : Array.isArray(raw) ? raw : []
   if (!list.length) return null
   let ai = null
@@ -11,10 +11,11 @@ function parseHfResult(raw) {
   for (const item of list) {
     const label = String(item?.label || '').toLowerCase()
     const score = Number(item?.score)
-    if (!Number.isFinite(score)) continue
-    if (/(fake|ai|generated|machine|chatgpt|label_1)/.test(label)) ai = score
-    else if (/(real|human|organic|label_0)/.test(label)) human = score
+    if (typeof item.score !== 'number' || !Number.isFinite(score) || score<0 || score>1) return null
+    if (/^(fake|ai|generated|machine|chatgpt|ai.generated)$/.test(label)) ai = score
+    else if (/^(real|human|organic|human.written)$/.test(label)) human = score
   }
+  if(ai!==null && human!==null && Math.abs(ai+human-1)>.01)return null
   if (ai === null && human !== null) ai = 1 - human
   if (ai === null) return null
   return Math.max(0, Math.min(1, ai))
@@ -32,8 +33,8 @@ async function scoreSection(text, model, token) {
     signal: AbortSignal.timeout(TIMEOUT_MS)
   })
   if (!res.ok) {
-    const msg = await res.text().catch(() => '')
-    throw new Error(`HF ${res.status}${msg ? ': ' + msg.slice(0, 120) : ''}`)
+
+    throw new Error(`HF ${res.status}`)
   }
   const data = await res.json()
   const aiScore = parseHfResult(data)
@@ -91,6 +92,7 @@ export default async function handler(req, res) {
       available: true,
       model,
       overall: Math.round(overall * 1000) / 1000,
+      requested: sections.length,
       results
     })
   } catch (err) {

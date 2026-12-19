@@ -1,5 +1,5 @@
 import model from './model.mjs'
-import {features,split,tokens,mean,sd} from './features.mjs'
+import {features,vocabularyVariety,split,tokens,mean,sd} from './features.mjs'
 import {extractReferences,paragraphHeatmap,readabilityMetrics,riskSummary,scanForensics,scanPII,scanPolicyTerms} from './integrity.mjs'
 export {model}
 const round=x=>Math.round(x*100)/100
@@ -9,14 +9,31 @@ export function classify(text) {
   const z=(x[name]-model.mean[i])/model.scale[i]
   return {name,value:round(x[name]),effect:model.weights[i]*z,z}
  })
- const score=1/(1+Math.exp(-effects.reduce((v,d)=>v+d.effect,model.bias)))
+ const logit=effects.reduce((v,d)=>v+d.effect,model.bias)
+ const sigmoid=x=>1/(1+Math.exp(-x))
+ const score=sigmoid(logit)
+ // Neutralize one standardized feature at a time, without refitting.
+ const probes=effects.map(d=>sigmoid(logit-d.effect))
+ const low=Math.min(score,...probes),high=Math.max(score,...probes)
+ const fragile=(score>=.8&&low<.8)||(score<=.2&&high>.2)
  const w=tokens(text)
  const vocabulary=new Set('a an and of that or for in is the it be by with from to for as on who at has i can was this are which their but have'.split(' '))
  let reason=''
  if(w.length<200)reason='Use at least 200 eligible words for a model reading.'
  else if(w.filter(s=>vocabulary.has(s)).length/w.length<.08)reason='Insufficient English prose.'
  else if(effects.filter(e=>Math.abs(e.z)>4).length>=3 || Math.max(...effects.map(e=>Math.abs(e.z)))>12)reason='Writing style falls outside the model’s reference range.'
- return {score:reason?null:score,reason,band:reason?'Withheld':score>=.8?'AI-like':score<=.2?'Human-like':'Inconclusive',
+ if(!reason){
+  const seen=new Set()
+  let copied=0
+  for(const sentence of split(text)){
+   const words=tokens(sentence),key=words.join(' ')
+   if(words.length>=6&&seen.has(key))copied+=words.length
+   seen.add(key)
+  }
+  if(copied>=w.length*.35)reason='Too much repeated text. Check for duplicated passages.'
+ }
+ return {score:reason?null:score,reason,sensitivity:reason?null:{low,high,fragile},
+  band:reason?'Withheld':fragile?'Inconclusive':score>=.8?'AI-like':score<=.2?'Human-like':'Inconclusive',
   factors:reason?[]:effects.sort((a,b)=>Math.abs(b.effect)-Math.abs(a.effect)).slice(0,5).map(({name,value,effect})=>({name,value,effect:round(effect)}))}
 }
 export function clean(text,options){
@@ -43,11 +60,13 @@ export function sourceIndex(sources,options){
 export function compare(w,index){
  const covered=new Uint8Array(w.length)
  const bySource=[]
+ const keys=[]
+ if(index.data.length)for(let j=0;j<=w.length-index.size;j++)keys.push(w.slice(j,j+index.size).join(' '))
  const matches=index.data.map(({name,url,kind,map,w:original})=>{
   const flags=new Uint8Array(w.length)
   let excerpt=''
-  for(let j=0;j<=w.length-index.size;j++){
-   const key=w.slice(j,j+index.size).join(' ')
+  for(let j=0;j<keys.length;j++){
+   const key=keys[j]
    const pos=map.get(key)
    if(pos===undefined)continue
    if(!excerpt)excerpt=original.slice(Math.max(0,pos-5),pos+index.size+5).join(' ')
@@ -140,10 +159,13 @@ export function analyze(text,index,options={}){
   const valid=windows.filter(b=>b.score!==null)
   const mixed=valid.some(b=>b.score>=.8)&&valid.some(b=>b.score<=.2)
   const score=valid.length===windows.length?valid.reduce((s,b)=>s+b.words*b.score,0)/w.length:null
-  result={score,reason:score===null?'Some sections are outside the model’s scope.':'',factors:[],
-   band:score===null?'Withheld':mixed?'Mixed signals':score>=.8?'AI-like':score<=.2?'Human-like':'Inconclusive'}
+  const weighted=key=>valid.reduce((s,b)=>s+b.words*b.sensitivity[key],0)/w.length
+  const low=weighted('low'),high=weighted('high')
+  const fragile=score!==null&&((score>=.8&&low<.8)||(score<=.2&&high>.2))
+  result={score,sensitivity:score===null?null:{low,high,fragile},reason:score===null?'Some sections are outside the model’s scope.':'',factors:[],
+   band:score===null?'Withheld':mixed?'Mixed signals':fragile?'Inconclusive':score>=.8?'AI-like':score<=.2?'Human-like':'Inconclusive'}
  }
- const aiCoverage=result.score===null?null:round(100*windows.filter(b=>b.score!==null&&b.score>=.8).reduce((s,b)=>s+b.words,0)/w.length)
+ const aiCoverage=result.score===null?null:round(100*windows.filter(b=>b.band==='AI-like').reduce((s,b)=>s+b.words,0)/w.length)
  const nearWords=matches.length?rows.reduce((s,r)=>s+(r.near?r.n:0),0):null
  const readability=readabilityMetrics(body,rows.length,w)
  const forensics=scanForensics(text)
@@ -154,7 +176,7 @@ export function analyze(text,index,options={}){
  const matchedCount=matches.length?covered.reduce((a,b)=>a+b,0):null
  const risk=riskSummary({result,matched:matchedCount,words:w.length,forensics,pii,nearWords})
  return {model:model.version,options,words:w.length,removed:Math.max(0,tokens(text).length-w.length),
-  sentences:rows.length,mean:round(mean(lengths)),variation:round(sd(lengths)),diversity:round(features(body)['Vocabulary variety']*100),
+  sentences:rows.length,mean:round(mean(lengths)),variation:round(sd(lengths)),diversity:round(vocabularyVariety(w)*100),
   invisible:(text.match(/[\u200b-\u200f\u202a-\u202e\u2060\ufeff]/g)||[]).length,
   citations:(body.match(/\[\d+(?:[,– -]+\d+)*\]|\([^()\n]{1,70}\b(?:19|20)\d{2}[a-z]?\)/g)||[]).length,
   flags:rows.filter(r=>r.issues.length).length,matched:matchedCount,

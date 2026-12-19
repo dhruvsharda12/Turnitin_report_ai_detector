@@ -4,7 +4,7 @@ const pct=(n,total)=>n===null?'No sources':(100*n/total).toFixed(1)+'%'
 const index=r=>r.score===null?'—':(100*r.score).toFixed(1)
 const line=(k,v)=>'<div class="between line"><span>'+e(k)+'</span><b>'+e(v)+'</b></div>'
 const safeUrl=u=>/^https?:\/\//i.test(String(u||''))?u:''
-const warning='Experimental similarity to training examples and retrieved snippets. Always review the evidence with the author.'
+const warning='The index measures writing style, not the probability of AI authorship. Review the passages with the author.'
 function colorMarked(row){
  if(!row.spans?.length)return row.near?'<mark class="near-match">'+e(row.text)+'</mark>':e(row.text)
  const cls='match src-'+((row.sourceIds?.[0]??0)%5)
@@ -18,10 +18,19 @@ function colorMarked(row){
 function csv(rows){
  return rows.map(row=>row.map(s=>'"'+String(s).replace(/^(?=\s*[=+@-])/,"'").replaceAll('"','""')+'"').join(',')).join('\r\n')
 }
+function sensitivity(result){
+ const s=result.sensitivity
+ if(!s)return result.reason||'No sensitivity check recorded.'
+ return (s.fragile?'One feature can change the label. ':'')+'Sensitivity range '+(100*s.low).toFixed(1)+'–'+(100*s.high).toFixed(1)
+}
+function sectionMap(r){
+ const legend=[['AI-like','violet'],['Human-like','teal'],['Inconclusive','sand'],['Withheld','grey']]
+ return `<section class="map"><div class="between"><h2>Section explorer</h2><small>${r.windows.length} sections · Select a segment to read it</small></div>
+ <div class="segments">${r.windows.map((w,i)=>`<button data-jump="${i}" class="${legend.find(l=>l[0]===w.band)?.[1]||'grey'}" style="flex-grow:${w.words}" title="Section ${i+1} · ${e(w.band)} · ${w.words} words" aria-label="Section ${i+1}, ${e(w.band)}, ${w.words} words"></button>`).join('')}</div>
+ <div class="key">${legend.map(([name,cls])=>`<small><i class="${cls}"></i>${name} · ${r.windows.filter(w=>w.band===name).reduce((n,w)=>n+w.words,0)} words</small>`).join('')}</div></section>`
+}
 function overview(r){
- const aiSub=r.neural?.available
-  ?`Neural ${(r.neural.overall*100).toFixed(1)}% · ${r.aiCoverage??0}% AI-like text`
-  :(r.aiCoverage!==null?`${r.aiCoverage}% of text in AI-like sections`:(r.result.reason||'Similarity to training examples'))
+ const aiSub=sensitivity(r.result)
  const simSub=r.matched===null
   ?'No sources checked'
   :`${r.matched} exact words${r.nearWords?' · '+r.nearWords+' near-match words':''} · ${r.matches.length} ${r.matches.length===1?'source':'sources'}`
@@ -29,20 +38,20 @@ function overview(r){
  const grade=r.readability?`Grade ${r.readability.gradeLevel} · ${r.readability.readingMinutes} min read`:`${r.flags} of ${r.sentences} flagged`
  const foren=r.forensics?.status||'Clean'
  return `<div class="cards">
- <div class="card"><h3>AI writing index · 0–100</h3><strong>${index(r.result)} · ${e(r.result.band)}</strong><small>${e(aiSub)}</small></div>
+ <div class="card"><h3>AI writing index · 0–100</h3><strong>${e(r.result.band)}</strong><small>${r.result.score===null?"":"Index "+index(r.result)+" · "}${e(aiSub)}</small></div>
  <div class="card"><h3>Similarity index</h3><strong>${pct(r.matched,r.words)}</strong><small>${e(simSub)}</small></div>
  <div class="card"><h3>Integrity &amp; readability</h3><strong><span class="risk-pill risk-${riskLevel.toLowerCase()}">${e(riskLevel)} risk</span></strong><small>${e(grade)} · ${e(foren)}</small></div></div>`
 }
 function modelPane(r){
  const neuralByFirst=new Map((r.neural?.results||[]).map(x=>[x.first,x]))
  const heat=r.paragraphs?.length
-  ?'<h3>Paragraph AI heatmap</h3><p>Stylometric + model estimate per paragraph.</p>'+r.paragraphs.map(p=>`<div class="item"><div class="between"><small><b>¶${p.index}</b> · ${p.words} words${p.aiMarkers?' · '+p.aiMarkers+' AI phrase(s)':''}</small><b>${Math.round(p.score*100)}%</b></div><div class="track"><div style="width:${Math.round(p.score*100)}%;background:${p.score>=.72?'#dc2626':p.score>=.45?'#d97706':'#117867'}"></div></div><small>${e(p.band)} — ${e(p.preview)}</small></div>`).join('')
-  :''
- return '<h3>Model evidence</h3><p>0–20 resembles human samples. 80–100 resembles AI samples. Middle values are inconclusive.</p>'+r.windows.map((b,i)=>{
+  ?'<h3>Paragraph details</h3>'+r.paragraphs.map(p=>`<div class="item"><small>¶${p.index} · ${p.words} words · ${p.aiMarkers} stock phrases</small><p>${p.words<200?'Under 200 words':e(p.band)}${p.words>=200&&p.score!=null?' · '+index(p):''}</p><small>${e(p.preview)}</small></div>`).join(''):''
+ const neural=r.neural?.available?`<p>Neural check · ${r.neural.results.length} of ${r.neural.eligible??r.windows.length} eligible sections sampled, up to 1,600 characters each. Separate from the local index.</p>`:''
+ return '<h3>Model evidence</h3><p>0–20 resembles human samples. 80–100 resembles AI samples. The range shows how the index changes when one feature at a time is reset to average. A threshold crossing makes the result inconclusive.</p>'+neural+r.windows.map((b,i)=>{
   const n=neuralByFirst.get(b.first)
   return `<div class="item"><button class="outline full" data-block="${i}">Sentences ${b.first}–${b.last} · ${index(b)}${n?' · Neural '+(n.aiScore*100).toFixed(0)+'%':''}</button>
  <div class="track"><div style="width:${(b.score??0)*100}%"></div></div>
- <small>${e(b.reason||b.band)} · ${b.words} words${n?' · Neural '+e(n.band):''}</small>
+ <small>${e(b.band)} · ${e(sensitivity(b))} · ${b.words} words${n?' · Neural '+e(n.band):''}</small>
  ${b.factors.length?'<details '+(i?'':'open')+'><summary>Strongest contributions</summary>'+b.factors.map(f=>line(f.name,(f.effect>0?'+':'')+f.effect)).join('')+'</details>':''}</div>`
  }).join('')+
  (r.neural?.reason?'<p><small>'+e(r.neural.reason)+'</small></p>':'')+
@@ -133,7 +142,7 @@ function printable(r){
  return `<h2>Quillscan · Institutional Writing &amp; Integrity Review</h2><p>${warning} Readings can be wrong. Never rely on a score alone for a consequential decision.</p>
  <p>${e(r.model)} · Risk: ${e(r.risk?.level||'Low')} · Status: ${e(r.review)}${r.reviewer?' · Reviewer: '+e(r.reviewer):''} · ${r.removed} words excluded · Quotes ${r.options.quotes?'excluded':'included'} · Bibliography ${r.options.refs?'excluded':'included'}</p>
  <small>Original text SHA-256 · ${e(r.hash)}</small>
- <h2>Model sections</h2>${r.windows.map(b=>'<article>Sentences '+b.first+'–'+b.last+' · '+index(b)+' · '+e(b.reason||b.band)+'<small>'+e(b.factors.map(f=>f.name+' '+f.effect).join(' · '))+'</small></article>').join('')}
+ <h2>Model sections</h2>${r.windows.map(b=>'<article>Sentences '+b.first+'–'+b.last+' · '+index(b)+' · '+e(b.band)+' · '+e(sensitivity(b))+'<small>'+e(b.factors.map(f=>f.name+' '+f.effect).join(' · '))+'</small></article>').join('')}
  <p>Contributions in log odds. Positive values point toward AI examples. Negative values point toward human examples.</p>
  <h2>Integrity, Forensics &amp; Readability</h2><p>Mean sentence length · ${r.mean} words &nbsp; Sentence length SD · ${r.variation} words &nbsp; Vocabulary diversity · ${r.diversity}%<br>Flesch-Kincaid Grade · ${r.readability?.gradeLevel??'—'} &nbsp; Reading Ease · ${r.readability?.fleschEase??'—'} &nbsp; Forensics · ${e(r.forensics?.status||'Clean')} (Homoglyphs: ${r.forensics?.homoglyphCount??0}, Zero-width: ${r.forensics?.zeroWidth??0})<br>Citation markers · ${r.citations} &nbsp; PII findings · ${r.pii?.total??0}</p>
  <h2>Reviewer notes</h2><p>${e(r.note||'No notes added.')}</p>
@@ -148,9 +157,10 @@ export function display(list,position,back){
  <div class="actions flex"><button id="edit">${icon('edit')}Analyzer</button><button id="save" class="outline">${icon('save')}Save</button><button id="offline" class="outline">Offline report</button><button id="json" class="outline">JSON</button><button id="csv" class="outline">CSV</button><button class="primary" id="print">${icon('print')}Print / PDF</button></div></div>
  ${list.length>1?'<select id="documentSelect" aria-label="Select report">'+list.map((a,i)=>'<option value="'+i+'" '+(i===position?'selected':'')+'>'+(i+1)+' / '+list.length+' · '+e(a.name)+'</option>').join('')+'</select>':''}
  ${overview(r)}
+ ${sectionMap(r)}
  <div class="notice flex" style="margin:16px 0">${icon('info')}${warning}</div>
  <div class="layout analysis">
- <section><div class="bar between"><h2>Reviewed text</h2><select id="filter" aria-label="Highlight type"><option value="ai">AI highlights (Turnitin)</option><option value="match">Source matches</option><option value="pattern">Writing patterns</option><option value="signal">Model section</option><option value="">No highlights</option></select></div>
+ <section><div class="bar between"><h2>Reviewed text</h2><select id="filter" aria-label="Highlight type"><option value="ai">AI writing signals</option><option value="match">Source matches</option><option value="pattern">Writing patterns</option><option value="signal">Model section</option><option value="">No highlights</option></select></div>
  <div class="paper" id="paper"></div><div id="evidence" hidden></div></section>
  <section><div class="tabs flex">${['Model','Sources','Integrity','Notes'].map((s,i)=>'<button data-tab="'+i+'">'+s+'</button>').join('')}</div><div class="pane" id="pane"></div></section>
  </div><div class="print" id="printBody"></div>`
@@ -166,7 +176,7 @@ export function display(list,position,back){
  function windowClass(i){
   const w=r.windows.find(x=>i>=x.first-1&&i<x.last)
   if(!w||w.score===null)return ''
-  return w.score>=.8?'ai-high':w.score>.2?'ai-mid':''
+  return w.band==='AI-like'?'ai-high':''
  }
  function paint(){
   const mode=$('filter').value,b=r.windows[block]
@@ -210,5 +220,11 @@ export function display(list,position,back){
   })
  }
  document.querySelectorAll('[data-tab]').forEach(b=>b.onclick=()=>tab(+b.dataset.tab))
- tab(0);$('filter').value='ai';paint()
+ $('results').querySelectorAll('[data-jump]').forEach(button=>button.onclick=()=>{
+  tab(0)
+  const target=$('pane').querySelectorAll('[data-block]')[+button.dataset.jump]
+  target.click()
+  $('pane').scrollTop=target.getBoundingClientRect().top-$('pane').getBoundingClientRect().top+$('pane').scrollTop-12
+ })
+ tab(0)
 }

@@ -14,7 +14,7 @@
 </nav></header>
 <main class="wrap">
 <div id="compose"><button hidden id="resume" class="outline" style="margin-top:16px">Return to latest report</button>
-<div class="intro between"><div><h1>Academic similarity &amp; AI detector</h1><p>Check AI writing signals, paraphrase overlap, and live OpenAlex &amp; Wikipedia sources.</p></div><span class="privacy flex" id="privacyBadge" data-icon="shield">Local parsing · Academic web check</span></div>
+<div class="intro between"><div><h1>AI writing review</h1><p>Inspect writing patterns, compare sources and review the evidence section by section.</p></div><span class="privacy flex" id="privacyBadge" data-icon="shield">Local parsing · Academic web check</span></div>
 <div class="layout">
 <section id="editor">
 <div class="bar between"><div class="flex"><span class="smallIcon" data-icon="file"></span><input id="name" aria-label="Document title" maxlength="100" placeholder="Untitled document"></div><div class="flex"><button id="sample" data-icon="sample">Try sample</button><button data-icon="trash" aria-label="Clear document" id="clear" hidden></button></div></div>
@@ -28,21 +28,24 @@
 <strong>Drop documents here</strong><span>PDF, DOCX, TXT or MD · 10 MB each</span>
 <button class="outline" id="browse" data-icon="upload">Upload files</button>
 </div></div>
+<div class="readiness"><small id="readiness"></small><progress max="200" value="0" id="meter" aria-label="Eligible words toward model minimum"></progress></div>
 <div id="queue" hidden></div>
 <div class="bar between foot"><div class="flex" style="flex-wrap:wrap"><span id="counts">0 words · 0 characters</span><span id="piiAlert" class="pii-pill" hidden></span><button id="redactBtn" class="outline" hidden>Redact PII</button></div><button data-icon="plus" id="add">Add files</button></div>
 </section>
 <section class="settings"><div class="bar flex"><span data-icon="sliders"></span><h2>Analysis settings</h2></div>
 <div class="options">
+<div class="modes"><button id="local">Private scan</button><button id="fullScan">Full review</button></div>
+<small id="modeInfo"></small>
 <label>Review profile<select id="preset"><option value="college" selected>University / College</option><option value="enterprise">Corporate / Enterprise</option><option value="research">Strict Research</option></select></label>
 <hr>
 <div class="flex heading"><span class="smallIcon" data-icon="brain"></span><div><h3>AI writing analysis</h3><small>English prose · 200+ words</small></div></div>
 <label>Exclude quotations<input type="checkbox" id="quotes" role="switch"></label>
 <label>Exclude bibliography<input type="checkbox" id="refs" role="switch" checked></label>
-<label>Neural AI check (if configured)<input type="checkbox" id="neural" role="switch" checked></label>
+<label>Neural AI check (if configured)<input type="checkbox" id="neural" role="switch"></label>
 <hr>
 <div class="flex heading"><span class="smallIcon mint" data-icon="copy"></span><div><h3>Academic &amp; source checks</h3><small>OpenAlex · CrossRef · arXiv · Wikipedia</small></div></div>
-<label>Check academic &amp; web sources<input type="checkbox" id="webCheck" role="switch" checked></label>
-<label>Verify cited references<input type="checkbox" id="verifyRefs" role="switch" checked></label>
+<label>Check academic &amp; web sources<input type="checkbox" id="webCheck" role="switch"></label>
+<label>Verify cited references<input type="checkbox" id="verifyRefs" role="switch"></label>
 <label hidden id="peerLabel">Compare submissions in batch<input type="checkbox" role="switch" id="peers"></label>
 <div id="sourceList"></div>
 <button class="outline full" id="source" data-icon="plus">Add reference sources</button>

@@ -1,3 +1,5 @@
+import {clean} from './engine.mjs'
+import {sampleSections} from './sampling.mjs'
 import {tokens} from './features.mjs'
 import {readFile} from './files.mjs'
 import {redactPII,scanPII} from './integrity.mjs'
@@ -16,9 +18,17 @@ $('close').onclick=()=>$('modal').close()
 $('method').onclick=()=>modal('About this analysis',`
  <h3>Experimental English model · QS-EN-2.0 (+ optional Neural AI)</h3>
  <p>A local logistic regression compares 93 linguistic features against 781 labeled texts. A 0–100 index shows how closely the writing resembles AI examples. When <code>HF_TOKEN</code> is configured on the server, Quillscan also queries a Hugging Face transformer classifier per section.</p>
- <h3>How to read the scores</h3><p>Up to 20 leans toward human examples. At least 80 leans toward AI examples. Scores in between are inconclusive. The % AI coverage indicator shows the share of eligible words inside AI-like sections. Never use any automated score as the sole basis for grading or discipline.</p>
+ <h3>How to read the scores</h3><p>The index is a style comparison, not an authorship probability. Readings of 20 or below and 80 or above must stay on the same side of the threshold when each feature is individually reset to its training mean. Otherwise the label is inconclusive. For multiple sections we combine their lower and upper bounds by word count. Scores in between are inconclusive. The section explorer shows word counts by label. On 173 reserved samples, 66 of 83 AI texts and 33 of 90 human texts received the correct directional label. The rest were inconclusive or withheld. Other writing may produce errors. Never use any automated score as the sole basis for grading or discipline.</p>
  <h3>Academic &amp; web similarity</h3><p>When enabled, representative queries are sent to OpenAlex (250M+ scholarly works) and Wikipedia to retrieve abstracts and article intros. Returned sources and your own uploaded references are compared locally using exact word sequences (5, 8, or 12 words) plus 3-gram paraphrase checks. No open-source tool accesses Turnitin’s private institutional student repository.</p>
- <h3>Privacy</h3><p>Files are parsed in this browser tab. Disable <b>Check OpenAlex &amp; Wikipedia</b> and <b>Neural AI check</b> for 100% offline on-device processing. Saved reports stay in this browser’s IndexedDB without app-level encryption.</p>`)
+ <h3>Privacy</h3><p>Files are parsed in this browser tab. Private scan keeps analysis on this device. Online checks send document excerpts or references to the server and may share queries or text with external providers. Saved reports stay in this browser’s IndexedDB without app-level encryption.</p>`)
+const checks=['webCheck','neural','verifyRefs'].map($)
+function setMode(enabled){
+ for(const control of checks)control.checked=enabled
+ refresh()
+}
+$('local').onclick=()=>setMode(false)
+$('fullScan').onclick=()=>setMode(true)
+$('refs').onchange=$('quotes').onchange=refresh
 function refresh(){
  const n=tokens(text.value).length
  $('counts').textContent=docs.length?(docs.length+Number(!!text.value.trim()))+' documents · '+(n+docs.reduce((a,d)=>a+tokens(d.text).length,0)).toLocaleString()+' words':n.toLocaleString()+' words · '+text.value.length.toLocaleString()+' characters'
@@ -39,7 +49,16 @@ function refresh(){
  if(total>1&&!$('peers').dataset.touched)$('peers').checked=true
  $('sizeLabel').hidden=!sources.length&&!$('webCheck').checked&&!(total>1&&$('peers').checked)
  const online=$('webCheck').checked||$('neural').checked||$('verifyRefs').checked
- $('privacyBadge').lastChild.textContent=online?'Local parsing · Optional web/AI check':'Processed on this device'
+ $('privacyBadge').lastChild.textContent=online?'Online checks enabled':'On-device analysis'
+ $('local').setAttribute('aria-pressed',String(!online))
+ $('fullScan').setAttribute('aria-pressed',String(checks.every(c=>c.checked)))
+ $('modeInfo').textContent=online?'Online checks can send text excerpts and citation data to external services.':'Your text stays in this browser. Online checks are off.'
+ const opts={refs:$('refs').checked,quotes:$('quotes').checked}
+ const counts=[...docs.map(d=>d.text),...(text.value.trim()?[text.value]:[])].map(t=>tokens(clean(t,opts)).length)
+ const eligible=counts[0]||0
+ $('meter').value=eligible
+ $('meter').hidden=counts.length>1
+ $('readiness').textContent=counts.length>1?counts.filter(x=>x>=200).length+' of '+counts.length+' meet the AI word minimum':eligible>=200?eligible.toLocaleString()+' eligible words · AI minimum met':eligible<50?(50-eligible)+' more words for writing checks · 200 for AI':(200-eligible)+' more eligible words for AI · Writing checks ready'
  const pii=text.value?scanPII(text.value):{total:0}
  $('piiAlert').hidden=!pii.total
  $('redactBtn').hidden=!pii.total
@@ -49,9 +68,9 @@ $('peers').onchange=()=>{ $('peers').dataset.touched='1'; refresh() }
 $('webCheck').onchange=$('neural').onchange=$('verifyRefs').onchange=refresh
 $('preset').onchange=()=>{
  const p=$('preset').value
- if(p==='college'){$('size').value='8';$('refs').checked=true;$('quotes').checked=false;$('verifyRefs').checked=true;$('webCheck').checked=true}
- else if(p==='enterprise'){$('size').value='5';$('refs').checked=false;$('quotes').checked=false;$('verifyRefs').checked=false;$('webCheck').checked=true}
- else{$('size').value='5';$('refs').checked=true;$('quotes').checked=true;$('verifyRefs').checked=true;$('webCheck').checked=true}
+ if(p==='college'){$('size').value='8';$('refs').checked=true;$('quotes').checked=false}
+ else if(p==='enterprise'){$('size').value='5';$('refs').checked=false;$('quotes').checked=false}
+ else{$('size').value='5';$('refs').checked=true;$('quotes').checked=true}
  refresh()
 }
 $('redactBtn').onclick=()=>{text.value=redactPII(text.value);notify('Sensitive PII redacted from draft.');refresh()}
@@ -113,12 +132,13 @@ async function fetchWebSources(batch,providers,signal){
  const out=await Promise.all(batch.map(async doc=>{
   try{
    const res=await fetch('/api/similarity',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({text:doc.text.slice(0,25000),maxQueries:4,providers}),signal})
-   if(!res.ok)return {...doc,extraSources:[]}
+   if(!res.ok)throw Error()
    const data=await res.json()
    if(Array.isArray(data.warnings))warnings.push(...data.warnings)
    return {...doc,extraSources:Array.isArray(data.sources)?data.sources:[]}
   }catch(e){
    if(e.name==='AbortError')throw e
+   warnings.push('Online source search unavailable. Local checks completed.')
    return {...doc,extraSources:[]}
   }
  }))
@@ -129,11 +149,14 @@ async function enrichNeural(reports,signal){
   const eligible=r.windows.filter(w=>w.score!==null)
   if(!eligible.length)return
   try{
-   const sections=eligible.map(w=>({first:w.first,last:w.last,text:r.rows.slice(w.first-1,w.last).map(row=>row.text).join('')}))
+   const sections=sampleSections(r.rows,eligible)
    const res=await fetch('/api/ai-detect',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({sections}),signal})
-   if(res.ok)r.neural=await res.json()
+   if(!res.ok)throw Error()
+   r.neural=await res.json()
+   r.neural.eligible=eligible.length
   }catch(e){
    if(e.name==='AbortError')throw e
+   r.neural={available:false,reason:'Neural check unavailable. Showing local results.'}
   }
  }))
 }

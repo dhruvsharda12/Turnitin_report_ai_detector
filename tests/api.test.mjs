@@ -115,5 +115,5 @@ test('extractReferences, readabilityMetrics, and scanPolicyTerms work accurately
 test('paragraphHeatmap scores paragraphs cleanly', () => {
   const heatmap = paragraphHeatmap(sample, () => ({ score: null }))
   assert.ok(heatmap.length >= 4)
-  assert.ok(heatmap.every(p => p.score >= 0 && p.score <= 1 && p.words >= 20))
+  assert.ok(heatmap.every(p => p.words >= 20 && (p.words < 200 ? p.score === null : p.score === null || (p.score >= 0 && p.score <= 1))))
 })
