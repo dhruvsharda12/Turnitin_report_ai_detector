@@ -1,3 +1,4 @@
+import {deepView} from './deep-view.mjs'
 import {academicReport,sourceMarkup,reportGuide} from './academic.mjs'
 import {breakdown,categories} from './sections.mjs'
 import {marked,standalone} from './export.mjs'
@@ -53,7 +54,7 @@ function modelPane(r){
  const heat=r.paragraphs?.length
   ?'<h3>Paragraph details</h3>'+r.paragraphs.map(p=>`<div class="item"><small>¶${p.index} · ${p.words} words · ${p.aiMarkers} stock phrases</small><p>${p.words<200?'Under 200 words':e(p.band)}${p.words>=200&&p.score!=null?' · '+index(p):''}</p><small>${e(p.preview)}</small></div>`).join(''):''
  const neural=r.neural?.available?`<p>Neural check · ${r.neural.results.length} of ${r.neural.eligible??r.windows.length} eligible sections sampled, up to 1,600 characters each. Separate from the local index.</p>`:''
- return '<h3>Model evidence</h3><p>0–20 resembles human samples. 80–100 resembles AI samples. The range shows how the index changes when one feature at a time is reset to average. A threshold crossing makes the result inconclusive.</p>'+neural+r.windows.map((b,i)=>{
+ return deepView(r,true)+'<h3>Model evidence</h3><p>0–20 resembles human samples. 80–100 resembles AI samples. The range shows how the index changes when one feature at a time is reset to average. A threshold crossing makes the result inconclusive.</p>'+neural+r.windows.map((b,i)=>{
   const n=neuralByFirst.get(b.first)
   return `<div class="item"><button class="outline full" data-block="${i}">Sentences ${b.first}–${b.last} · ${index(b)}${n?' · Neural '+(n.aiScore*100).toFixed(0)+'%':''}</button>
  <div class="track"><div style="width:${(b.score??0)*100}%"></div></div>
@@ -149,6 +150,7 @@ function printable(r){
  <p>${e(r.model)} · Risk: ${e(r.risk?.level||'Low')} · Status: ${e(r.review)}${r.reviewer?' · Reviewer: '+e(r.reviewer):''} · ${r.removed} words excluded · Quotes ${r.options.quotes?'excluded':'included'} · Bibliography ${r.options.refs?'excluded':'included'}</p>
  <small>Original text SHA-256 · ${e(r.hash)}</small>
  <h2>Writing style</h2><p>${e(r.result.band)} · ${e(r.result.trend||'')} · Index ${index(r.result)}<br>${e(coverageText(r))}<br>${e(distribution(r))}<br>${e(r.result.reason||sensitivity(r.result))}</p>
+ ${deepView(r)}
  <h2>Model sections</h2>${r.windows.map(b=>'<article>Sentences '+b.first+'–'+b.last+' · '+index(b)+' · '+e(b.band)+' · '+e(sensitivity(b))+'<small>'+e(b.factors.map(f=>f.name+' '+f.effect).join(' · '))+'</small></article>').join('')}
  <p>Contributions in log odds. Positive values point toward AI examples. Negative values point toward human examples.</p>
  <h2>Integrity, Forensics &amp; Readability</h2><p>Mean sentence length · ${r.mean} words &nbsp; Sentence length SD · ${r.variation} words &nbsp; Vocabulary diversity · ${r.diversity}%<br>Flesch-Kincaid Grade · ${r.readability?.gradeLevel??'—'} &nbsp; Reading Ease · ${r.readability?.fleschEase??'—'} &nbsp; Forensics · ${e(r.forensics?.status||'Clean')} (Homoglyphs: ${r.forensics?.homoglyphCount??0}, Zero-width: ${r.forensics?.zeroWidth??0})<br>Citation markers · ${r.citations} &nbsp; PII findings · ${r.pii?.total??0}</p>
@@ -196,14 +198,14 @@ export function display(list,position,back){
  showView('review')
  $('print').onclick=()=>window.print()
  window.onbeforeprint=()=>{if(!$('results').hidden&&view==='review')$('printBody').innerHTML=printable(r)}
- let block=0
+ let block=0,passage=null
  const tones=Array(r.rows.length).fill('')
  for(const w of r.windows){
   const tone=w.band==='AI-like'?'ai-high':w.band==='Human-like'?'human-high':''
   tones.fill(tone,w.first-1,w.last)
  }
  function paint(){
-  const mode=$('filter').value,b=r.windows[block]
+  const mode=$('filter').value,b=passage||r.windows[block]
   $('evidence').hidden=true
   $('paper').innerHTML=r.rows.map((row,i)=>{
    const cls=mode==='pattern'?(row.issues.length?'pattern':''):mode==='ai'?tones[i]:mode==='signal'&&(i>=b.first-1&&i<b.last)?'signal':''
@@ -249,8 +251,13 @@ export function display(list,position,back){
   })
   $('pane').querySelectorAll('[data-row]').forEach(b=>b.onclick=()=>select(+b.dataset.row,true))
   $('pane').querySelectorAll('[data-doc]').forEach(b=>b.onclick=()=>display(list,+b.dataset.doc,back))
+  $('pane').querySelectorAll('[data-range]').forEach(b=>b.onclick=()=>{
+   const [first,last]=b.dataset.range.split(',').map(Number)
+   passage={first,last};$('filter').value='signal';paint()
+   $('paper').children[first-1].scrollIntoView({block:'center'})
+  })
   $('pane').querySelectorAll('[data-block]').forEach(b=>b.onclick=()=>{
-   block=+b.dataset.block;$('filter').value='signal';paint()
+   passage=null;block=+b.dataset.block;$('filter').value='signal';paint()
    $('paper').children[r.windows[block].first-1].scrollIntoView({block:'center'})
   })
  }

@@ -187,7 +187,7 @@ $('analyze').onclick=async()=>{
  if(rawBatch.length>10)return notify('Maximum 10 documents.')
  const preset=$('preset').value
  const providers=preset==='research'?['openalex','crossref','arxiv']:preset==='enterprise'?['openalex','crossref','wikipedia']:['openalex','crossref','arxiv','wikipedia']
- const options={preset,providers,peers:rawBatch.length>1&&$('peers').checked,refs:$('refs').checked,quotes:$('quotes').checked,size:+$('size').value,webCheck:$('webCheck').checked,neural:$('neural').checked,verifyRefs:$('verifyRefs').checked,policyTerms:$('policyTerms').value}
+ const options={deep:$('deep').checked,preset,providers,peers:rawBatch.length>1&&$('peers').checked,refs:$('refs').checked,quotes:$('quotes').checked,size:+$('size').value,webCheck:$('webCheck').checked,neural:$('neural').checked,verifyRefs:$('verifyRefs').checked,policyTerms:$('policyTerms').value}
  const errors=[],completed=[]
  aborted=new AbortController()
  const signal=aborted.signal

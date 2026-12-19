@@ -1,3 +1,4 @@
+import {deepView} from './deep-view.mjs'
 import {escape as esc, $, modal} from './ui.mjs'
 import {breakdown,categories} from './sections.mjs'
 
@@ -50,6 +51,7 @@ export function academicReport(r,mode='similarity'){
  <div class="qs-list"><div class="qs-brand">Quillscan · ${title}</div><h2>${similarity?'Matching sources':'Section details'}</h2>
  <p>${similarity?'Source percentages may overlap. Numbered marks identify the sources for each passage.':'Section indices range from 0 to 100. A dash means the model withheld the score.'}</p>
  ${details||'<p>'+(r.matched==null?'No sources checked.':'No exact matches found in the sources checked.')+'</p>'}
+ ${similarity?'':deepView(r)}
  <p class="qs-disclaimer">${notice}</p></div></div>`
 }
 export function reportGuide(){
