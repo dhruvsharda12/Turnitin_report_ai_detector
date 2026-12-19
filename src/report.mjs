@@ -1,3 +1,4 @@
+import {breakdown,categories} from './sections.mjs'
 import {marked,standalone} from './export.mjs'
 import {icon,$,escape as e,notify,page,storage,download} from './ui.mjs'
 const pct=(n,total)=>n===null?'No sources':(100*n/total).toFixed(1)+'%'
@@ -23,14 +24,24 @@ function sensitivity(result){
  if(!s)return result.reason||'No sensitivity check recorded.'
  return (s.fragile?'One feature can change the label. ':'')+'Sensitivity range '+(100*s.low).toFixed(1)+'–'+(100*s.high).toFixed(1)
 }
+function coverageText(r){
+ const c=r.result.coverage
+ return c?'Assessed '+c.assessed.toLocaleString()+' of '+c.total.toLocaleString()+' words ('+pct(c.assessed,c.total)+') · '+c.sections+' of '+c.count+' sections':''
+}
+function distribution(r){
+ const counts=breakdown(r.windows)
+ return categories.map(k=>k+' '+pct(counts[k],r.words)).join(' · ')
+}
 function sectionMap(r){
+ const counts=breakdown(r.windows)
  const legend=[['AI-like','violet'],['Human-like','teal'],['Inconclusive','sand'],['Withheld','grey']]
- return `<section class="map"><div class="between"><h2>Section explorer</h2><small>${r.windows.length} sections · Select a segment to read it</small></div>
+ return `<section class="map"><div class="between"><h2>Section explorer</h2><small>Select a segment to read it</small></div>
+ <small>${e(coverageText(r))}</small>
  <div class="segments">${r.windows.map((w,i)=>`<button data-jump="${i}" class="${legend.find(l=>l[0]===w.band)?.[1]||'grey'}" style="flex-grow:${w.words}" title="Section ${i+1} · ${e(w.band)} · ${w.words} words" aria-label="Section ${i+1}, ${e(w.band)}, ${w.words} words"></button>`).join('')}</div>
- <div class="key">${legend.map(([name,cls])=>`<small><i class="${cls}"></i>${name} · ${r.windows.filter(w=>w.band===name).reduce((n,w)=>n+w.words,0)} words</small>`).join('')}</div></section>`
+ <div class="key">${legend.map(([name,cls])=>`<small><i class="${cls}"></i>${name} · ${pct(counts[name],r.words)} (${counts[name].toLocaleString()} words)</small>`).join('')}</div></section>`
 }
 function overview(r){
- const aiSub=sensitivity(r.result)
+ const aiSub=r.result.reason||sensitivity(r.result)
  const simSub=r.matched===null
   ?'No sources checked'
   :`${r.matched} exact words${r.nearWords?' · '+r.nearWords+' near-match words':''} · ${r.matches.length} ${r.matches.length===1?'source':'sources'}`
@@ -38,7 +49,7 @@ function overview(r){
  const grade=r.readability?`Grade ${r.readability.gradeLevel} · ${r.readability.readingMinutes} min read`:`${r.flags} of ${r.sentences} flagged`
  const foren=r.forensics?.status||'Clean'
  return `<div class="cards">
- <div class="card"><h3>AI writing index · 0–100</h3><strong>${e(r.result.band)}</strong><small>${r.result.score===null?"":"Index "+index(r.result)+" · "}${e(aiSub)}</small></div>
+ <div class="card"><h3>AI writing index · 0–100</h3><strong>${e(r.result.trend||r.result.band)}</strong>${r.result.trend?'<small>Inconclusive · Tentative trend only</small><br>':''}<small>${r.result.score===null?"":"Index "+index(r.result)+" · "}${e(aiSub)}</small></div>
  <div class="card"><h3>Similarity index</h3><strong>${pct(r.matched,r.words)}</strong><small>${e(simSub)}</small></div>
  <div class="card"><h3>Integrity &amp; readability</h3><strong><span class="risk-pill risk-${riskLevel.toLowerCase()}">${e(riskLevel)} risk</span></strong><small>${e(grade)} · ${e(foren)}</small></div></div>`
 }
@@ -142,6 +153,7 @@ function printable(r){
  return `<h2>Quillscan · Institutional Writing &amp; Integrity Review</h2><p>${warning} Readings can be wrong. Never rely on a score alone for a consequential decision.</p>
  <p>${e(r.model)} · Risk: ${e(r.risk?.level||'Low')} · Status: ${e(r.review)}${r.reviewer?' · Reviewer: '+e(r.reviewer):''} · ${r.removed} words excluded · Quotes ${r.options.quotes?'excluded':'included'} · Bibliography ${r.options.refs?'excluded':'included'}</p>
  <small>Original text SHA-256 · ${e(r.hash)}</small>
+ <h2>Writing style</h2><p>${e(r.result.band)} · ${e(r.result.trend||'')} · Index ${index(r.result)}<br>${e(coverageText(r))}<br>${e(distribution(r))}<br>${e(r.result.reason||sensitivity(r.result))}</p>
  <h2>Model sections</h2>${r.windows.map(b=>'<article>Sentences '+b.first+'–'+b.last+' · '+index(b)+' · '+e(b.band)+' · '+e(sensitivity(b))+'<small>'+e(b.factors.map(f=>f.name+' '+f.effect).join(' · '))+'</small></article>').join('')}
  <p>Contributions in log odds. Positive values point toward AI examples. Negative values point toward human examples.</p>
  <h2>Integrity, Forensics &amp; Readability</h2><p>Mean sentence length · ${r.mean} words &nbsp; Sentence length SD · ${r.variation} words &nbsp; Vocabulary diversity · ${r.diversity}%<br>Flesch-Kincaid Grade · ${r.readability?.gradeLevel??'—'} &nbsp; Reading Ease · ${r.readability?.fleschEase??'—'} &nbsp; Forensics · ${e(r.forensics?.status||'Clean')} (Homoglyphs: ${r.forensics?.homoglyphCount??0}, Zero-width: ${r.forensics?.zeroWidth??0})<br>Citation markers · ${r.citations} &nbsp; PII findings · ${r.pii?.total??0}</p>
@@ -155,12 +167,12 @@ export function display(list,position,back){
  page('results')
  $('results').innerHTML=`<div class="intro between"><div><h1>${e(r.name)}</h1><p>${e(new Date(r.date).toLocaleString())} · ${r.words} eligible words · ${e(r.model)}</p></div>
  <div class="actions flex"><button id="edit">${icon('edit')}Analyzer</button><button id="save" class="outline">${icon('save')}Save</button><button id="offline" class="outline">Offline report</button><button id="json" class="outline">JSON</button><button id="csv" class="outline">CSV</button><button class="primary" id="print">${icon('print')}Print / PDF</button></div></div>
- ${list.length>1?'<select id="documentSelect" aria-label="Select report">'+list.map((a,i)=>'<option value="'+i+'" '+(i===position?'selected':'')+'>'+(i+1)+' / '+list.length+' · '+e(a.name)+'</option>').join('')+'</select>':''}
+ ${list.length>1?'<select id="documentSelect" aria-label="Select report">'+list.map((a,i)=>'<option value="'+i+'" '+(i===position?'selected':'')+'>'+(i+1)+' / '+list.length+' · '+e(a.name)+' · '+e(a.result.trend||a.result.band)+'</option>').join('')+'</select>':''}
  ${overview(r)}
  ${sectionMap(r)}
  <div class="notice flex" style="margin:16px 0">${icon('info')}${warning}</div>
  <div class="layout analysis">
- <section><div class="bar between"><h2>Reviewed text</h2><select id="filter" aria-label="Highlight type"><option value="ai">AI writing signals</option><option value="match">Source matches</option><option value="pattern">Writing patterns</option><option value="signal">Model section</option><option value="">No highlights</option></select></div>
+ <section><div class="bar between"><h2>Reviewed text</h2><select id="filter" aria-label="Highlight type"><option value="ai">AI &amp; human signals</option><option value="match">Source matches</option><option value="pattern">Writing patterns</option><option value="signal">Model section</option><option value="">No highlights</option></select></div>
  <div class="paper" id="paper"></div><div id="evidence" hidden></div></section>
  <section><div class="tabs flex">${['Model','Sources','Integrity','Notes'].map((s,i)=>'<button data-tab="'+i+'">'+s+'</button>').join('')}</div><div class="pane" id="pane"></div></section>
  </div><div class="print" id="printBody"></div>`
@@ -169,20 +181,20 @@ export function display(list,position,back){
  $('save').onclick=async()=>{try{await storage('put',r);notify('Report saved on this device.')}catch{notify('Could not save locally. Export JSON to keep your review.')}}
  $('offline').onclick=()=>download('Quillscan-'+r.hash.slice(0,10)+'.html',standalone(r,overview(r),printable(r)),'text/html;charset=utf-8')
  $('json').onclick=()=>download('quillscan-'+r.hash.slice(0,10)+'.json',JSON.stringify({...r,warning},null,2),'application/json')
- $('csv').onclick=()=>download('quillscan-summary.csv',csv([['Document','SHA256','Date','Model','Eligible words','AI style index (not authorship probability)','Band','Overlap','Near-match words','Risk','Grade level','Forensics','Review status','Reviewer'],...list.map(a=>[a.name,a.hash,a.date,a.model,a.words,index(a.result),a.result.band,pct(a.matched,a.words),a.nearWords??0,a.risk?.level||'',a.readability?.gradeLevel??'',a.forensics?.status||'',a.review,a.reviewer||''])]),'text/csv')
+ $('csv').onclick=()=>download('quillscan-summary.csv',csv([['Document','SHA256','Date','Model','Eligible words','AI style index (not authorship probability)','Band','Tentative trend','Words assessed',...categories.map(c=>c+' words'),'Overlap','Near-match words','Risk','Grade level','Forensics','Review status','Reviewer'],...list.map(a=>[a.name,a.hash,a.date,a.model,a.words,index(a.result),a.result.band,a.result.trend||'',a.result.coverage?.assessed??'',...Object.values(breakdown(a.windows)),pct(a.matched,a.words),a.nearWords??0,a.risk?.level||'',a.readability?.gradeLevel??'',a.forensics?.status||'',a.review,a.reviewer||''])]),'text/csv')
  $('print').onclick=()=>{$('printBody').innerHTML=printable(r);window.print()}
  window.onbeforeprint=()=>{if(!$('results').hidden)$('printBody').innerHTML=printable(r)}
  let block=0
- function windowClass(i){
-  const w=r.windows.find(x=>i>=x.first-1&&i<x.last)
-  if(!w||w.score===null)return ''
-  return w.band==='AI-like'?'ai-high':''
+ const tones=Array(r.rows.length).fill('')
+ for(const w of r.windows){
+  const tone=w.band==='AI-like'?'ai-high':w.band==='Human-like'?'human-high':''
+  tones.fill(tone,w.first-1,w.last)
  }
  function paint(){
   const mode=$('filter').value,b=r.windows[block]
   $('evidence').hidden=true
   $('paper').innerHTML=r.rows.map((row,i)=>{
-   const cls=mode==='pattern'?(row.issues.length?'pattern':''):mode==='ai'?windowClass(i):mode==='signal'&&(i>=b.first-1&&i<b.last)?'signal':''
+   const cls=mode==='pattern'?(row.issues.length?'pattern':''):mode==='ai'?tones[i]:mode==='signal'&&(i>=b.first-1&&i<b.last)?'signal':''
    return '<span tabindex="0" role="button" data-i="'+i+'" class="'+cls+(r.comments[i]?' commented':'')+'">'+(mode==='match'?colorMarked(row):e(row.text))+'</span>'
   }).join('')
  }
@@ -206,12 +218,12 @@ export function display(list,position,back){
  $('paper').onclick=ev=>{const span=ev.target.closest('[data-i]');if(span)select(+span.dataset.i,false)}
  $('paper').onkeydown=ev=>{if(['Enter',' '].includes(ev.key)){ev.preventDefault();ev.target.click()}}
  $('filter').onchange=paint
- function tab(i){
+ function tab(i,skipPaint=false){
   const panes=[()=>modelPane(r),()=>sourcePane(r,list),()=>integrityPane(r),()=>notes(r)]
   $('pane').innerHTML=panes[i]()
   document.querySelectorAll('[data-tab]').forEach(b=>b.classList.toggle('active',+b.dataset.tab===i))
   if(i===3){$('note').oninput=ev=>r.note=ev.target.value;$('review').onchange=ev=>r.review=ev.target.value;$('reviewer').oninput=ev=>r.reviewer=ev.target.value}
-  if(i!==3){$('filter').value=['ai','match','pattern'][i];paint()}
+  if(i!==3&&!skipPaint){$('filter').value=['ai','match','pattern'][i];paint()}
   $('pane').querySelectorAll('[data-row]').forEach(b=>b.onclick=()=>select(+b.dataset.row,true))
   $('pane').querySelectorAll('[data-doc]').forEach(b=>b.onclick=()=>display(list,+b.dataset.doc,back))
   $('pane').querySelectorAll('[data-block]').forEach(b=>b.onclick=()=>{
@@ -221,7 +233,7 @@ export function display(list,position,back){
  }
  document.querySelectorAll('[data-tab]').forEach(b=>b.onclick=()=>tab(+b.dataset.tab))
  $('results').querySelectorAll('[data-jump]').forEach(button=>button.onclick=()=>{
-  tab(0)
+  tab(0,true)
   const target=$('pane').querySelectorAll('[data-block]')[+button.dataset.jump]
   target.click()
   $('pane').scrollTop=target.getBoundingClientRect().top-$('pane').getBoundingClientRect().top+$('pane').scrollTop-12

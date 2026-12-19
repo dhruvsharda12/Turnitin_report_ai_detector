@@ -43,7 +43,7 @@ async function pdf(buffer){
    const items=(await page.getTextContent()).items
    const text=pdfLines(items)
    total+=text.length
-   if(total>150000)throw Error()
+   if(total>500000)throw RangeError('Limit each document to 500,000 characters.')
    if(!text&&items.length===0)pages.push('')
    else pages.push(text)
    page.cleanup()
@@ -58,9 +58,9 @@ export async function readFile(file){
  let text
  try{
   text=ext==='pdf'?await pdf(await file.arrayBuffer()):ext==='docx'?await word(await file.arrayBuffer()):await file.text()
- }catch{throw Error('Cannot extract text. Check the format, password and page limit, or paste the text.')}
+ }catch(err){if(err instanceof RangeError&&err.message.startsWith('Limit each'))throw err;throw Error('Cannot extract text. Check the format, password and page limit, or paste the text.')}
  if(!text.trim()||text.includes('\x00'))throw Error('No readable text. Scan-only PDFs need OCR first.')
- if(text.length>150000)throw Error('Limit each document to 150,000 characters.')
+ if(text.length>500000)throw Error('Limit each document to 500,000 characters.')
  return {name:file.name,text}
 }
 

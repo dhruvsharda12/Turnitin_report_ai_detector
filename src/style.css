@@ -178,3 +178,8 @@ progress::-webkit-progress-value{background:#7557de}
 @media screen and (min-width:961px){.intro{margin:28px 0 22px}.options{padding:16px 22px}.options hr{margin:14px 0}.run{padding-top:14px}#editor{position:sticky;top:18px;align-self:start;min-height:clamp(560px,74vh,850px)}}
 @media(max-width:680px){.map{padding:15px}.key{display:grid;grid-template-columns:1fr 1fr;gap:8px}.key small{font-size:11px}.readiness{padding:12px}.actions{flex-wrap:wrap}.run{position:sticky;bottom:0;background:white;padding:12px 0}.foot{flex-wrap:wrap}}
 @media print{.map{display:none}body{background:white}}
+.paper .human-high{background:#d8f4ed}
+.map .key{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr))}
+.map .key i{flex:none}
+#documentSelect{max-width:100%}
+#drop span{text-align:center}

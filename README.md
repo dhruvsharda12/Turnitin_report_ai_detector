@@ -32,9 +32,13 @@ Open [localhost on port 8080](http://127.0.0.1:8080). `npm start` builds `dist/`
 | Writing patterns | Repeated openings, stock phrases, similar sentence lengths and long sentences | Inspect the highlighted sentences for context. Ordinary writing often matches. |
 | Writing statistics | Sentence lengths, vocabulary diversity, citation-like markers and invisible characters | Descriptive only. The app does not verify citations. |
 
+## Long documents
+
+The section explorer shows the share of eligible words in AI-like, human-like, inconclusive and withheld sections. These percentages describe section labels. They do not establish how much text a person or a generator wrote. The index covers only assessed sections. Below 70% coverage, the report gives a partial reading or withholds the index if nothing can be assessed. A tentative trend still counts as inconclusive. Reanalyze older saved reports to apply this version.
+
 ## Boundaries and privacy
 
-- Maximum 10 submissions, 10 uploaded or pasted references, 10 MB and 150,000 characters per file, 150 PDF pages. Allow 50 eligible words for style checks and 200 for a model reading. Text-only PDFs and DOCX body text are supported. Image-only pages, tracked changes, complex formatting, charts and footnotes may require manual review or external OCR.
+- Maximum 10 submissions, 10 uploaded or pasted references, 10 MB and 500,000 characters per file, 150 PDF pages. Allow 50 eligible words for style checks and 200 for a model reading. Text-only PDFs and DOCX body text are supported. Image-only pages, tracked changes, complex formatting, charts and footnotes may require manual review or external OCR.
 - A Web Worker handles analysis. The browser loads local application assets and parses documents without sending them to a scoring server. The app uses no analytics. The hosting provider may record ordinary page requests.
 - Reports stay in memory unless saved or exported. Saved reports use unencrypted browser IndexedDB on the current origin. A saved review may contain document text, other submissions' names, reference excerpts and comments. Review before sharing. Use **Saved reports** to delete copies and close the tab to discard working memory. Protect downloads separately.
 - The SHA-256 fingerprint covers the original extracted UTF-8 text before filtering. It cannot authenticate authorship, prevent report edits or verify the original binary.

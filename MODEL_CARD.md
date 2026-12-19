@@ -60,3 +60,16 @@ Rerunning the same reserved sources with the updated rule produced these results
 | Machine | 0 | 66 | 10 | 7 |
 
 This reduced false alarms on the reserved human texts from three to zero, while reducing directional decisions from 131 to 99 of 173. These previously studied sources are a regression check. No general accuracy guarantee follows from these counts. The separate external controls above have not been rerun for this revision.
+
+## Long-document update
+
+This replaces the previous all-sections requirement. The overall index is a word-weighted mean over assessed sections. A document with less than 70% of eligible words assessed receives only a partial reading. With zero assessed words the index is withheld. Sensitivity probes now reset the same feature across sections and average the resulting scores before finding the extremes. Opposing stable section labels indicate mixed signals.
+
+When the aggregate fails the sensitivity test at 20 or 80, a tentative trend may be shown if two or more stable sections support the direction, none oppose it and the range stays on the same side of 50. The strict label stays inconclusive. These criteria are exploratory. The original weights and training data are unchanged.
+
+| Reserved sources | Human-like | AI-like | Inconclusive, mixed or partial | Withheld |
+| --- | ---: | ---: | ---: | ---: |
+| Human | 33 | 0 | 52 | 5 |
+| Machine | 0 | 68 | 14 | 1 |
+
+This is a rerun on previously studied sources. Neither the counts nor stress tests on concatenated examples establish accuracy on real long submissions.

@@ -17,8 +17,8 @@ $('home').onclick=compose
 $('close').onclick=()=>$('modal').close()
 $('method').onclick=()=>modal('About this analysis',`
  <h3>Experimental English model · QS-EN-2.0 (+ optional Neural AI)</h3>
- <p>A local logistic regression compares 93 linguistic features against 781 labeled texts. A 0–100 index shows how closely the writing resembles AI examples. When <code>HF_TOKEN</code> is configured on the server, Quillscan also queries a Hugging Face transformer classifier per section.</p>
- <h3>How to read the scores</h3><p>The index is a style comparison, not an authorship probability. Readings of 20 or below and 80 or above must stay on the same side of the threshold when each feature is individually reset to its training mean. Otherwise the label is inconclusive. For multiple sections we combine their lower and upper bounds by word count. Scores in between are inconclusive. The section explorer shows word counts by label. On 173 reserved samples, 66 of 83 AI texts and 33 of 90 human texts received the correct directional label. The rest were inconclusive or withheld. Other writing may produce errors. Never use any automated score as the sole basis for grading or discipline.</p>
+ <p>A local logistic regression compares 93 linguistic features against 781 labeled texts. A 0–100 index shows how closely the writing resembles AI examples. When <code>HF_TOKEN</code> is configured on the server, Quillscan also queries a Hugging Face transformer classifier on excerpts from up to ten eligible sections.</p>
+ <h3>How to read the scores</h3><p>The index is a style comparison, not an authorship probability. Readings of 20 or below and 80 or above must stay on the same side of the threshold when each feature is individually reset to its training mean. Otherwise the label is inconclusive. For longer texts we average the assessed sections by word count and reset the same feature across them together. Unscored sections are counted separately. Below 70% assessed coverage we only show a partial reading. Scores in between are inconclusive. The section explorer shows word counts by label. On 173 reserved samples, 68 of 83 AI texts and 33 of 90 human texts received the correct directional label. Other samples were inconclusive, partial or withheld. A tentative trend requires at least two matching sections and no opposing strong section, with the sensitivity range staying on one side of 50. It remains inconclusive. Other writing may produce errors. Never use any automated score as the sole basis for grading or discipline.</p>
  <h3>Academic &amp; web similarity</h3><p>When enabled, representative queries are sent to OpenAlex (250M+ scholarly works) and Wikipedia to retrieve abstracts and article intros. Returned sources and your own uploaded references are compared locally using exact word sequences (5, 8, or 12 words) plus 3-gram paraphrase checks. No open-source tool accesses Turnitin’s private institutional student repository.</p>
  <h3>Privacy</h3><p>Files are parsed in this browser tab. Private scan keeps analysis on this device. Online checks send document excerpts or references to the server and may share queries or text with external providers. Saved reports stay in this browser’s IndexedDB without app-level encryption.</p>`)
 const checks=['webCheck','neural','verifyRefs'].map($)
@@ -58,7 +58,7 @@ function refresh(){
  const eligible=counts[0]||0
  $('meter').value=eligible
  $('meter').hidden=counts.length>1
- $('readiness').textContent=counts.length>1?counts.filter(x=>x>=200).length+' of '+counts.length+' meet the AI word minimum':eligible>=200?eligible.toLocaleString()+' eligible words · AI minimum met':eligible<50?(50-eligible)+' more words for writing checks · 200 for AI':(200-eligible)+' more eligible words for AI · Writing checks ready'
+ $('readiness').textContent=text.value.length>500000?'Over 500,000 characters · Split this draft before scanning':counts.length>1?counts.filter(x=>x>=200).length+' of '+counts.length+' meet the AI word minimum':eligible>=200?eligible.toLocaleString()+' eligible words · AI minimum met':eligible<50?(50-eligible)+' more words for writing checks · 200 for AI':(200-eligible)+' more eligible words for AI · Writing checks ready'
  const pii=text.value?scanPII(text.value):{total:0}
  $('piiAlert').hidden=!pii.total
  $('redactBtn').hidden=!pii.total
@@ -74,7 +74,12 @@ $('preset').onchange=()=>{
  refresh()
 }
 $('redactBtn').onclick=()=>{text.value=redactPII(text.value);notify('Sensitive PII redacted from draft.');refresh()}
-text.oninput=refresh
+let draftTimer
+text.oninput=()=>{
+ clearTimeout(draftTimer)
+ if(text.value.length>30000)draftTimer=setTimeout(refresh,180)
+ else refresh()
+}
 $('sample').onclick=()=>{
  if(text.value&&!confirm('Replace this draft with the sample?'))return
  text.value=sample;$('name').value='The campus bicycle survey';refresh()
@@ -90,9 +95,10 @@ $('browse').onclick=$('add').onclick=()=>choose(false)
 $('source').onclick=()=>modalSource()
 function modalSource(){
  modal('Add a reference',`<button class="outline full" id="pickRef">${icon('upload')}Upload reference files</button>
- <hr><h3>Or paste a source</h3><input id="refTitle" class="field" placeholder="Source title" maxlength="100" aria-label="Source title"><textarea id="refText" class="field" maxlength="150000" placeholder="Paste reference text here…" aria-label="Reference text"></textarea><button id="accept" class="primary full">Add source</button><p id="refErr" role="alert"></p>`)
+ <hr><h3>Or paste a source</h3><input id="refTitle" class="field" placeholder="Source title" maxlength="100" aria-label="Source title"><textarea id="refText" class="field"  placeholder="Paste reference text here…" aria-label="Reference text"></textarea><button id="accept" class="primary full">Add source</button><p id="refErr" role="alert"></p>`)
  $('pickRef').onclick=()=>{$('modal').close();choose(true)}
  $('accept').onclick=()=>{
+  if($('refText').value.length>500000){$('refErr').textContent='Limit each reference to 500,000 characters.';return}
   if(sources.length>=10||tokens($('refText').value).length<5){$('refErr').textContent='Add at least 5 words. Maximum 10 sources.';return}
   sources.push({name:$('refTitle').value.trim()||'Source '+(sources.length+1),text:$('refText').value})
   $('modal').close();refresh()
@@ -174,6 +180,7 @@ async function verifyDocumentCitations(reports,signal){
 }
 $('analyze').onclick=async()=>{
  if(worker||aborted){stop();return}
+ if(text.value.length>500000)return notify('This draft exceeds 500,000 characters. Split it into smaller documents. No text was removed.')
  const rawBatch=[...docs]
  if(text.value.trim())rawBatch.unshift({name:$('name').value.trim()||'Untitled document',text:text.value})
  if(!rawBatch.length){text.focus();return notify('Paste text or upload a file to start.')}

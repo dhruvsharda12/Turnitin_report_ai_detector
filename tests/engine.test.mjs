@@ -24,7 +24,7 @@ test('browser inference matches the frozen sample',()=>{
 })
 test('under 50 words and oversized documents are rejected',()=>{
  assert.throws(()=>check('Hi there.'),/50 words/)
- assert.throws(()=>check('x'.repeat(150001)),/150,000/)
+ assert.throws(()=>check('x'.repeat(500001)),/500,000/)
 })
 test('short documents have no model reading even with many style flags',()=>{
  const a=check('And the train was ready for the day. '.repeat(12))

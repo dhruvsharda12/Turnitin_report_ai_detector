@@ -1,9 +1,10 @@
+import {summarizeSections} from './sections.mjs'
 import model from './model.mjs'
 import {features,vocabularyVariety,split,tokens,mean,sd} from './features.mjs'
 import {extractReferences,paragraphHeatmap,readabilityMetrics,riskSummary,scanForensics,scanPII,scanPolicyTerms} from './integrity.mjs'
 export {model}
 const round=x=>Math.round(x*100)/100
-export function classify(text) {
+export function classify(text,keepProbes=false) {
  const x=features(text)
  const effects=model.names.map((name,i)=>{
   const z=(x[name]-model.mean[i])/model.scale[i]
@@ -32,7 +33,7 @@ export function classify(text) {
   }
   if(copied>=w.length*.35)reason='Too much repeated text. Check for duplicated passages.'
  }
- return {score:reason?null:score,reason,sensitivity:reason?null:{low,high,fragile},
+ return {...(keepProbes&&!reason?{probes}:{}),score:reason?null:score,reason,sensitivity:reason?null:{low,high,fragile},
   band:reason?'Withheld':fragile?'Inconclusive':score>=.8?'AI-like':score<=.2?'Human-like':'Inconclusive',
   factors:reason?[]:effects.sort((a,b)=>Math.abs(b.effect)-Math.abs(a.effect)).slice(0,5).map(({name,value,effect})=>({name,value,effect:round(effect)}))}
 }
@@ -96,7 +97,7 @@ function findNearMatch(parts,sourceData){
  return best
 }
 export function analyze(text,index,options={}){
- if(text.length>150000)throw Error('Use a document under 150,000 characters.')
+ if(text.length>500000)throw Error('Use a document of at most 500,000 characters.')
  const body=clean(text,options),w=tokens(body)
  if(w.length<50)throw Error('Enter at least 50 words after exclusions.')
  const {matches,covered,bySource}=compare(w,index)
@@ -153,18 +154,9 @@ export function analyze(text,index,options={}){
   }
  }
  if(current)blocks.push({first,last:rows.length,text:current})
- const windows=blocks.map(({first,last,text})=>({first,last,words:tokens(text).length,...classify(text)}))
- let result=windows[0]
- if(windows.length>1){
-  const valid=windows.filter(b=>b.score!==null)
-  const mixed=valid.some(b=>b.score>=.8)&&valid.some(b=>b.score<=.2)
-  const score=valid.length===windows.length?valid.reduce((s,b)=>s+b.words*b.score,0)/w.length:null
-  const weighted=key=>valid.reduce((s,b)=>s+b.words*b.sensitivity[key],0)/w.length
-  const low=weighted('low'),high=weighted('high')
-  const fragile=score!==null&&((score>=.8&&low<.8)||(score<=.2&&high>.2))
-  result={score,sensitivity:score===null?null:{low,high,fragile},reason:score===null?'Some sections are outside the model’s scope.':'',factors:[],
-   band:score===null?'Withheld':mixed?'Mixed signals':fragile?'Inconclusive':score>=.8?'AI-like':score<=.2?'Human-like':'Inconclusive'}
- }
+ const sections=blocks.map(({first,last,text})=>({first,last,words:tokens(text).length,...classify(text,true)}))
+ const result=summarizeSections(sections)
+ const windows=sections.map(({probes,...w})=>w)
  const aiCoverage=result.score===null?null:round(100*windows.filter(b=>b.band==='AI-like').reduce((s,b)=>s+b.words,0)/w.length)
  const nearWords=matches.length?rows.reduce((s,r)=>s+(r.near?r.n:0),0):null
  const readability=readabilityMetrics(body,rows.length,w)
