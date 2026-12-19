@@ -1,3 +1,4 @@
+import {proseOnly} from './code.mjs'
 import {deepScan} from './deep.mjs'
 import {summarizeSections} from './sections.mjs'
 import model from './model.mjs'
@@ -38,12 +39,16 @@ export function classify(text,keepProbes=false) {
   band:reason?'Withheld':fragile?'Inconclusive':score>=.8?'AI-like':score<=.2?'Human-like':'Inconclusive',
   factors:reason?[]:effects.sort((a,b)=>Math.abs(b.effect)-Math.abs(a.effect)).slice(0,5).map(({name,value,effect})=>({name,value,effect:round(effect)}))}
 }
-export function clean(text,options){
+function prepare(text,options){
  let t=text.replace(/[\u200b-\u200f\u202a-\u202e\u2060\ufeff]/g,'').normalize('NFKC')
  if(options.refs)t=t.split(/^[ \t]*(?:references|bibliography|works cited)[ \t]*:?[ \t]*\r?$/im)[0]
+ const body=options.code===false?t:proseOnly(t)
+ const listingWords=body===t?0:Math.max(0,tokens(t).length-tokens(body).length)
+ t=body
  if(options.quotes)t=t.replace(/“[^”]{1,3000}”|"[^"]{1,3000}"/g,' ')
- return t
+ return {body:t,listingWords}
 }
+export function clean(text,options){return prepare(text,options).body}
 export function sourceIndex(sources,options){
  const size=options.size??8
  const data=sources.map(({name,text,url='',kind='Reference'})=>{
@@ -99,7 +104,7 @@ function findNearMatch(parts,sourceData){
 }
 export function analyze(text,index,options={}){
  if(text.length>500000)throw Error('Use a document of at most 500,000 characters.')
- const body=clean(text,options),w=tokens(body)
+ const {body,listingWords}=prepare(text,options),w=tokens(body)
  if(w.length<50)throw Error('Enter at least 50 words after exclusions.')
  const {matches,covered,bySource}=compare(w,index)
  const rows=[],openings=new Map()
@@ -173,7 +178,7 @@ export function analyze(text,index,options={}){
  const policyHits=scanPolicyTerms(body,options.policyTerms)
  const matchedCount=matches.length?covered.reduce((a,b)=>a+b,0):null
  const risk=riskSummary({result,matched:matchedCount,words:w.length,forensics,pii,nearWords})
- return {model:model.version,options,words:w.length,removed:Math.max(0,tokens(text).length-w.length),
+ return {model:model.version,listingWords,options,words:w.length,removed:Math.max(0,tokens(text).length-w.length),
   sentences:rows.length,mean:round(mean(lengths)),variation:round(sd(lengths)),diversity:round(vocabularyVariety(w)*100),
   invisible:(text.match(/[\u200b-\u200f\u202a-\u202e\u2060\ufeff]/g)||[]).length,
   citations:(body.match(/\[\d+(?:[,– -]+\d+)*\]|\([^()\n]{1,70}\b(?:19|20)\d{2}[a-z]?\)/g)||[]).length,

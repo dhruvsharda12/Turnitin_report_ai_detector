@@ -1,3 +1,4 @@
+import {syntax} from './code.mjs'
 async function word(buffer){
  const v=new DataView(buffer),u=i=>v.getUint16(i,true),d=i=>v.getUint32(i,true)
  let end=buffer.byteLength-22
@@ -69,5 +70,5 @@ export function pdfLines(items){
  const lines=items.map(x=>(x.str||'')+(x.hasEOL?'\n':' ')).join('').split('\n')
  return lines.map(l=>l.trim().replace(/\s+/g,' ')).filter(Boolean).map(l=>
   /^(references|bibliography|works cited):?$/i.test(l)?'\n'+l+'\n':l
- ).join(' ').trim()
+ ).join(lines.some(syntax)?'\n':' ').trim()
 }

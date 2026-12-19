@@ -28,7 +28,7 @@ function setMode(enabled){
 }
 $('local').onclick=()=>setMode(false)
 $('fullScan').onclick=()=>setMode(true)
-$('refs').onchange=$('quotes').onchange=refresh
+$('code').onchange=$('refs').onchange=$('quotes').onchange=refresh
 function refresh(){
  const n=tokens(text.value).length
  $('counts').textContent=docs.length?(docs.length+Number(!!text.value.trim()))+' documents · '+(n+docs.reduce((a,d)=>a+tokens(d.text).length,0)).toLocaleString()+' words':n.toLocaleString()+' words · '+text.value.length.toLocaleString()+' characters'
@@ -53,7 +53,7 @@ function refresh(){
  $('local').setAttribute('aria-pressed',String(!online))
  $('fullScan').setAttribute('aria-pressed',String(checks.every(c=>c.checked)))
  $('modeInfo').textContent=online?'Online checks can send text excerpts and citation data to external services.':'Your text stays in this browser. Add references below for a private similarity report.'
- const opts={refs:$('refs').checked,quotes:$('quotes').checked}
+ const opts={code:$('code').checked,refs:$('refs').checked,quotes:$('quotes').checked}
  const counts=[...docs.map(d=>d.text),...(text.value.trim()?[text.value]:[])].map(t=>tokens(clean(t,opts)).length)
  const eligible=counts[0]||0
  $('meter').value=eligible
@@ -187,7 +187,7 @@ $('analyze').onclick=async()=>{
  if(rawBatch.length>10)return notify('Maximum 10 documents.')
  const preset=$('preset').value
  const providers=preset==='research'?['openalex','crossref','arxiv']:preset==='enterprise'?['openalex','crossref','wikipedia']:['openalex','crossref','arxiv','wikipedia']
- const options={deep:$('deep').checked,preset,providers,peers:rawBatch.length>1&&$('peers').checked,refs:$('refs').checked,quotes:$('quotes').checked,size:+$('size').value,webCheck:$('webCheck').checked,neural:$('neural').checked,verifyRefs:$('verifyRefs').checked,policyTerms:$('policyTerms').value}
+ const options={deep:$('deep').checked,preset,providers,peers:rawBatch.length>1&&$('peers').checked,code:$('code').checked,refs:$('refs').checked,quotes:$('quotes').checked,size:+$('size').value,webCheck:$('webCheck').checked,neural:$('neural').checked,verifyRefs:$('verifyRefs').checked,policyTerms:$('policyTerms').value}
  const errors=[],completed=[]
  aborted=new AbortController()
  const signal=aborted.signal

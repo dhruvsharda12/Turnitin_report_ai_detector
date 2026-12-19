@@ -25,6 +25,6 @@ export function standalone(r,summary,details){
  .between{display:flex;justify-content:space-between;gap:15px}h2,h3{break-after:avoid}
  @media print{body{font-size:10pt;margin:0;padding:0;print-color-adjust:exact}}
  </style></head><body><header>QUILLSCAN · DOCUMENT REVIEW</header>
- <h1>${e(r.name)}</h1><p>${e(r.date)} · ${r.words} eligible words · ${r.sentences} sentences</p>
+ <h1>${e(r.name)}</h1><p>${e(r.date)} · ${r.words} eligible words ${r.listingWords?'· '+Number(r.listingWords)+' words excluded as code or repeated labels ':''}· ${r.sentences} sentences</p>
  ${summary}${details}</body></html>`
 }

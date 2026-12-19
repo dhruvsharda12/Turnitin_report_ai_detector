@@ -162,7 +162,7 @@ function printable(r){
 export function display(list,position,back){
  const r=list[position]
  page('results')
- $('results').innerHTML=`<div class="intro between"><div><h1>${e(r.name)}</h1><p>${e(new Date(r.date).toLocaleString())} · ${r.words} eligible words · ${e(r.model)}</p></div>
+ $('results').innerHTML=`<div class="intro between"><div><h1>${e(r.name)}</h1><p>${e(new Date(r.date).toLocaleString())} · ${r.words} eligible words ${r.listingWords?'· '+Number(r.listingWords)+' words excluded as code or repeated labels ':''}· ${e(r.model)}</p></div>
  <div class="actions flex"><button id="edit">${icon('edit')}Analyzer</button><button id="save" class="outline">${icon('save')}Save</button><button id="offline" class="outline">Offline report</button><button id="json" class="outline">JSON</button><button id="csv" class="outline">CSV</button><button class="primary" id="print">${icon('print')}Print / PDF</button></div></div>
  ${list.length>1?'<select id="documentSelect" aria-label="Select report">'+list.map((a,i)=>'<option value="'+i+'" '+(i===position?'selected':'')+'>'+(i+1)+' / '+list.length+' · '+e(a.name)+' · '+e(a.result.trend||a.result.band)+'</option>').join('')+'</select>':''}
  <div class="qs-tools"><div class="qs-switch" role="group" aria-label="Report type"><button data-view="review" aria-pressed="true">Review</button><button data-view="similarity" aria-pressed="false">Similarity report</button><button data-view="writing" aria-pressed="false">AI writing report</button></div><button id="collegeHelp">Need an official Turnitin PDF?</button></div>

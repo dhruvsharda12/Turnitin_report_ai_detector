@@ -41,7 +41,7 @@ export function academicReport(r,mode='similarity'){
  return `<div class="qs-document">
  <div class="qs-cover"><div class="qs-brand">${label}</div>
  <h1>${title}</h1><h2>${esc(r.name)}</h2>
- <p>${esc(new Date(r.date).toLocaleString())} · ${number(r.words)} eligible words · ${number(r.removed)} excluded</p>
+ <p>${esc(new Date(r.date).toLocaleString())} · ${number(r.words)} eligible words ${r.listingWords?'· '+Number(r.listingWords)+' words excluded as code or repeated labels ':''}· ${number(r.removed)} excluded</p>
  <div class="qs-score"><div><small>${key}</small><strong>${score}</strong></div><p>${summary}</p></div>
  <div class="qs-legend">${legend}</div>
  <p>Quotes ${r.options.quotes?'excluded':'included'} · Bibliography ${r.options.refs?'excluded':'included'} · ${similarity?'Minimum match '+r.options.size+' words':'Model '+esc(r.model)}</p>
