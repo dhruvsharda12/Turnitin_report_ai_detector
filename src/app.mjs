@@ -52,7 +52,7 @@ function refresh(){
  $('privacyBadge').lastChild.textContent=online?'Online checks enabled':'On-device analysis'
  $('local').setAttribute('aria-pressed',String(!online))
  $('fullScan').setAttribute('aria-pressed',String(checks.every(c=>c.checked)))
- $('modeInfo').textContent=online?'Online checks can send text excerpts and citation data to external services.':'Your text stays in this browser. Online checks are off.'
+ $('modeInfo').textContent=online?'Online checks can send text excerpts and citation data to external services.':'Your text stays in this browser. Add references below for a private similarity report.'
  const opts={refs:$('refs').checked,quotes:$('quotes').checked}
  const counts=[...docs.map(d=>d.text),...(text.value.trim()?[text.value]:[])].map(t=>tokens(clean(t,opts)).length)
  const eligible=counts[0]||0

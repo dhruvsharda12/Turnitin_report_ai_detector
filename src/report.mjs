@@ -1,3 +1,4 @@
+import {academicReport,sourceMarkup,reportGuide} from './academic.mjs'
 import {breakdown,categories} from './sections.mjs'
 import {marked,standalone} from './export.mjs'
 import {icon,$,escape as e,notify,page,storage,download} from './ui.mjs'
@@ -5,16 +6,10 @@ const pct=(n,total)=>n===null?'No sources':(100*n/total).toFixed(1)+'%'
 const index=r=>r.score===null?'—':(100*r.score).toFixed(1)
 const line=(k,v)=>'<div class="between line"><span>'+e(k)+'</span><b>'+e(v)+'</b></div>'
 const safeUrl=u=>/^https?:\/\//i.test(String(u||''))?u:''
-const warning='The index measures writing style, not the probability of AI authorship. Review the passages with the author.'
+const warning='Independent Quillscan report. This is not an official Turnitin report. The index measures writing style, not the probability of AI authorship. Review the passages with the author.'
 function colorMarked(row){
  if(!row.spans?.length)return row.near?'<mark class="near-match">'+e(row.text)+'</mark>':e(row.text)
- const cls='match src-'+((row.sourceIds?.[0]??0)%5)
- let cursor=0,html=''
- for(const [start,end] of row.spans){
-  html+=e(row.text.slice(cursor,start))+'<mark class="'+cls+'">'+e(row.text.slice(start,end))+'</mark>'
-  cursor=end
- }
- return html+e(row.text.slice(cursor))
+ return sourceMarkup(row)
 }
 function csv(rows){
  return rows.map(row=>row.map(s=>'"'+String(s).replace(/^(?=\s*[=+@-])/,"'").replaceAll('"','""')+'"').join(',')).join('\r\n')
@@ -91,7 +86,7 @@ function sourcePane(r,list){
    line(m.words+' exact words'+(near?' · '+near+' near':''),pct(m.words,r.words))+
    (href?'<div style="margin:6px 0"><a class="ext-link" href="'+e(href)+'" target="_blank" rel="noopener noreferrer">Open source ↗</a></div>':'')+
    (m.excerpt?'<small>First match in context · …'+e(m.excerpt)+'…</small>':'')+
-   (firstIdx>=0?'<button class="outline full" style="margin-top:6px" data-row="'+firstIdx+'">Show first match</button>':'')+
+   (firstIdx>=0?'<button class="outline full" style="margin-top:6px" data-cycle="'+j+'">Show matches</button>':'')+
    '</div>'
  }).join('')
  const nearList=nearRows.length?'<h3>Paraphrase &amp; near matches</h3>'+nearRows.map(({row,i})=>'<button class="item" data-row="'+i+'">Sentence '+(i+1)+' · '+Math.round(row.near.similarity*100)+'% 3-gram overlap with '+e(r.matches[row.near.sourceId]?.name||'source')+'</button>').join(''):''
@@ -150,7 +145,7 @@ function notes(r){
  <h3>Document record</h3><p>${e(r.model)} · Profile: ${e(r.options.preset||'college')} · ${r.removed} words excluded<br>Quotes excluded · ${r.options.quotes?'Yes':'No'}<br>Bibliography excluded · ${r.options.refs?'Yes':'No'}</p><small>SHA-256 of original extracted text<br>${e(r.hash)}</small>`
 }
 function printable(r){
- return `<h2>Quillscan · Institutional Writing &amp; Integrity Review</h2><p>${warning} Readings can be wrong. Never rely on a score alone for a consequential decision.</p>
+ return `<h2>Quillscan · Independent writing review</h2><p>${warning} Readings can be wrong. Never rely on a score alone for a consequential decision.</p>
  <p>${e(r.model)} · Risk: ${e(r.risk?.level||'Low')} · Status: ${e(r.review)}${r.reviewer?' · Reviewer: '+e(r.reviewer):''} · ${r.removed} words excluded · Quotes ${r.options.quotes?'excluded':'included'} · Bibliography ${r.options.refs?'excluded':'included'}</p>
  <small>Original text SHA-256 · ${e(r.hash)}</small>
  <h2>Writing style</h2><p>${e(r.result.band)} · ${e(r.result.trend||'')} · Index ${index(r.result)}<br>${e(coverageText(r))}<br>${e(distribution(r))}<br>${e(r.result.reason||sensitivity(r.result))}</p>
@@ -168,6 +163,8 @@ export function display(list,position,back){
  $('results').innerHTML=`<div class="intro between"><div><h1>${e(r.name)}</h1><p>${e(new Date(r.date).toLocaleString())} · ${r.words} eligible words · ${e(r.model)}</p></div>
  <div class="actions flex"><button id="edit">${icon('edit')}Analyzer</button><button id="save" class="outline">${icon('save')}Save</button><button id="offline" class="outline">Offline report</button><button id="json" class="outline">JSON</button><button id="csv" class="outline">CSV</button><button class="primary" id="print">${icon('print')}Print / PDF</button></div></div>
  ${list.length>1?'<select id="documentSelect" aria-label="Select report">'+list.map((a,i)=>'<option value="'+i+'" '+(i===position?'selected':'')+'>'+(i+1)+' / '+list.length+' · '+e(a.name)+' · '+e(a.result.trend||a.result.band)+'</option>').join('')+'</select>':''}
+ <div class="qs-tools"><div class="qs-switch" role="group" aria-label="Report type"><button data-view="review" aria-pressed="true">Review</button><button data-view="similarity" aria-pressed="false">Similarity report</button><button data-view="writing" aria-pressed="false">AI writing report</button></div><button id="collegeHelp">Need an official Turnitin PDF?</button></div>
+ <div id="academic" hidden></div><div id="workspace">
  ${overview(r)}
  ${sectionMap(r)}
  <div class="notice flex" style="margin:16px 0">${icon('info')}${warning}</div>
@@ -175,15 +172,30 @@ export function display(list,position,back){
  <section><div class="bar between"><h2>Reviewed text</h2><select id="filter" aria-label="Highlight type"><option value="ai">AI &amp; human signals</option><option value="match">Source matches</option><option value="pattern">Writing patterns</option><option value="signal">Model section</option><option value="">No highlights</option></select></div>
  <div class="paper" id="paper"></div><div id="evidence" hidden></div></section>
  <section><div class="tabs flex">${['Model','Sources','Integrity','Notes'].map((s,i)=>'<button data-tab="'+i+'">'+s+'</button>').join('')}</div><div class="pane" id="pane"></div></section>
- </div><div class="print" id="printBody"></div>`
+ </div></div><div class="print" id="printBody"></div>`
  if($('documentSelect'))$('documentSelect').onchange=ev=>display(list,+ev.target.value,back)
  $('edit').onclick=back
  $('save').onclick=async()=>{try{await storage('put',r);notify('Report saved on this device.')}catch{notify('Could not save locally. Export JSON to keep your review.')}}
  $('offline').onclick=()=>download('Quillscan-'+r.hash.slice(0,10)+'.html',standalone(r,overview(r),printable(r)),'text/html;charset=utf-8')
  $('json').onclick=()=>download('quillscan-'+r.hash.slice(0,10)+'.json',JSON.stringify({...r,warning},null,2),'application/json')
  $('csv').onclick=()=>download('quillscan-summary.csv',csv([['Document','SHA256','Date','Model','Eligible words','AI style index (not authorship probability)','Band','Tentative trend','Words assessed',...categories.map(c=>c+' words'),'Overlap','Near-match words','Risk','Grade level','Forensics','Review status','Reviewer'],...list.map(a=>[a.name,a.hash,a.date,a.model,a.words,index(a.result),a.result.band,a.result.trend||'',a.result.coverage?.assessed??'',...Object.values(breakdown(a.windows)),pct(a.matched,a.words),a.nearWords??0,a.risk?.level||'',a.readability?.gradeLevel??'',a.forensics?.status||'',a.review,a.reviewer||''])]),'text/csv')
- $('print').onclick=()=>{$('printBody').innerHTML=printable(r);window.print()}
- window.onbeforeprint=()=>{if(!$('results').hidden)$('printBody').innerHTML=printable(r)}
+ let view='review'
+ $('collegeHelp').onclick=reportGuide
+ function showView(next){
+  view=next
+  const reviewing=view==='review'
+  $('workspace').hidden=!reviewing
+  $('academic').hidden=reviewing
+  $('academic').innerHTML=reviewing?'':academicReport(r,view)
+  $('results').classList.toggle('qs-printing',!reviewing)
+  $('results').querySelectorAll('[data-view]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.view===view)))
+  $('print').innerHTML=icon('print')+(reviewing?'Print / PDF':view==='similarity'?'Print similarity / PDF':'Print AI writing / PDF')
+  $('offline').hidden=!reviewing
+ }
+ $('results').querySelectorAll('[data-view]').forEach(b=>b.onclick=()=>showView(b.dataset.view))
+ showView('review')
+ $('print').onclick=()=>window.print()
+ window.onbeforeprint=()=>{if(!$('results').hidden&&view==='review')$('printBody').innerHTML=printable(r)}
  let block=0
  const tones=Array(r.rows.length).fill('')
  for(const w of r.windows){
@@ -224,6 +236,17 @@ export function display(list,position,back){
   document.querySelectorAll('[data-tab]').forEach(b=>b.classList.toggle('active',+b.dataset.tab===i))
   if(i===3){$('note').oninput=ev=>r.note=ev.target.value;$('review').onchange=ev=>r.review=ev.target.value;$('reviewer').oninput=ev=>r.reviewer=ev.target.value}
   if(i!==3&&!skipPaint){$('filter').value=['ai','match','pattern'][i];paint()}
+  $('pane').querySelectorAll('[data-cycle]').forEach(b=>{
+   const id=+b.dataset.cycle
+   const hits=r.rows.flatMap((row,j)=>row.sourceIds?.includes(id)||row.near?.sourceId===id?[j]:[])
+   let current=0
+   b.onclick=()=>{
+    if($('filter').value!=='match'){$('filter').value='match';paint()}
+    select(hits[current],true)
+    b.textContent='Match '+(current+1)+' of '+hits.length+(hits.length>1?' · Next →':'')
+    current=(current+1)%hits.length
+   }
+  })
   $('pane').querySelectorAll('[data-row]').forEach(b=>b.onclick=()=>select(+b.dataset.row,true))
   $('pane').querySelectorAll('[data-doc]').forEach(b=>b.onclick=()=>display(list,+b.dataset.doc,back))
   $('pane').querySelectorAll('[data-block]').forEach(b=>b.onclick=()=>{
