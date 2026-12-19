@@ -109,13 +109,17 @@ export function analyze(text,index,options={}){
   const n=parts.length
   const row={text:pending+s,n,issues:[],matched:covered.slice(offset,offset+n).reduce((a,b)=>a+b,0)}
   row.spans=[]
+  row.spanSources=[]
   if(row.matched){
    const units=[...row.text.matchAll(/[\p{L}\p{N}]+(?:['’\-][\p{L}\p{N}]+)*/gu)]
    for(let j=0;j<units.length;j++){
     if(!covered[offset+j])continue
     const start=units[j].index,end=start+units[j][0].length
-    if(j&&covered[offset+j-1])row.spans.at(-1)[1]=end
-    else row.spans.push([start,end])
+    const ids=[]
+    bySource.forEach((mask,id)=>{if(mask[offset+j])ids.push(id)})
+    const prev=row.spanSources.at(-1)
+    if(j&&covered[offset+j-1]&&prev.length===ids.length&&prev.every((id,k)=>ids[k]===id))row.spans.at(-1)[1]=end
+    else {row.spans.push([start,end]);row.spanSources.push(ids)}
    }
   }
   row.sourceIds=[]
