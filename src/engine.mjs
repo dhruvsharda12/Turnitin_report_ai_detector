@@ -1,3 +1,4 @@
+import {deepScan} from './deep.mjs'
 import {summarizeSections} from './sections.mjs'
 import model from './model.mjs'
 import {features,vocabularyVariety,split,tokens,mean,sd} from './features.mjs'
@@ -161,6 +162,7 @@ export function analyze(text,index,options={}){
  const sections=blocks.map(({first,last,text})=>({first,last,words:tokens(text).length,...classify(text,true)}))
  const result=summarizeSections(sections)
  const windows=sections.map(({probes,...w})=>w)
+ const checks=options.deep===false?[]:deepScan(rows,windows,classify)
  const aiCoverage=result.score===null?null:round(100*windows.filter(b=>b.band==='AI-like').reduce((s,b)=>s+b.words,0)/w.length)
  const nearWords=matches.length?rows.reduce((s,r)=>s+(r.near?r.n:0),0):null
  const readability=readabilityMetrics(body,rows.length,w)
@@ -177,5 +179,5 @@ export function analyze(text,index,options={}){
   citations:(body.match(/\[\d+(?:[,– -]+\d+)*\]|\([^()\n]{1,70}\b(?:19|20)\d{2}[a-z]?\)/g)||[]).length,
   flags:rows.filter(r=>r.issues.length).length,matched:matchedCount,
   nearWords,aiCoverage,readability,forensics,pii,extractedRefs,paragraphs,policyHits,risk,
-  matches,rows,windows,result}
+  matches,rows,windows,checks,result}
 }

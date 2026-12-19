@@ -69,3 +69,9 @@ python -m http.server 8080 --bind 127.0.0.1 --directory dist
 ~~~
 
 Open http://127.0.0.1:8080/browser.html and wait for **COMPLETE**. Run **npm run build** again to remove the temporary fixtures before deployment.
+
+## Deep passage scan
+
+Enabled by default. In the Model tab, open a sentence range under **Passage cross-checks** to inspect it. The local classifier rereads about 145 words on each side of every section break, keeping sentences intact. For single sections of at least 300 words it checks the opening and closing passages of about 220 words each. Only distinct subranges of 200–500 words qualify. The same quality and sensitivity checks apply.
+
+The viewer prioritizes AI-like or human-like labels missing from the adjacent primary sections. Optional neural excerpts with an opposing decisive label appear separately. These checks can reveal sensitivity to passage boundaries. They reuse the text and do not contribute extra votes, alter the index or change the risk rating. No additional text leaves the browser for deep scanning. The AI writing print view includes these ranges. The model weights are unchanged and no increase in detection accuracy has been established.

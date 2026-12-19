@@ -35,7 +35,7 @@ try{
  const downloads=[]
  w.URL.createObjectURL=b=>{downloads.push(b);return 'blob:fixture'}
  w.HTMLAnchorElement.prototype.click=()=>{}
- w.print=()=>{}
+ w.print=()=>w.onbeforeprint()
  click('method');check($('modal').open,'methodology');click('close')
  click('analyze');check($('message').textContent.includes('Paste text'),'empty validation')
  click('sample');const raw=$('text').value
@@ -44,7 +44,7 @@ try{
  await views('editor')
  await analyze()
  const tab=i=>d().querySelector('[data-tab="'+i+'"]').click()
- tab(1);d().querySelector('[data-row]').click()
+ tab(1);d().querySelector('[data-cycle]').click()
  check(d().querySelector('#paper mark').textContent==='on Monday morning, I stood by the library','precise source highlight')
  fill('comment','Check notebook')
  tab(3);fill('note','Reviewer <script>untrusted<\/script>')
@@ -87,6 +87,15 @@ try{
   check($('text').value.includes('References'),ext+' import')
   await analyze();check($('results').innerText.includes('225 eligible'),ext+' bibliography')
  }
+ click('home');click('clear')
+ fill('text',(raw+'\n\n').repeat(5));await analyze()
+ const passage=d().querySelector('[data-range]')
+ const [first,last]=passage.dataset.range.split(',').map(Number)
+ passage.click()
+ check(d().querySelectorAll('#paper .signal').length===last-first+1,'deep passage navigation')
+ d().querySelector('[data-view="writing"]').click()
+ check($('academic').textContent.includes('Passage cross-checks'),'deep scan AI report')
+ await views('AI writing report')
  check(!errors.length,'no browser errors '+errors.join(','))
  out.textContent+='COMPLETE'
 }catch(err){out.textContent+='FAIL '+err.stack}
