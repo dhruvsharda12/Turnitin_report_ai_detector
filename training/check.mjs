@@ -9,7 +9,7 @@ for(const label of ['human','ai']){
   readdirSync(dir).filter(f=>f.endsWith('.txt')&&!f.startsWith('bench2026-')).map(f=>readFileSync(dir+f,'utf8'))
  for(const text of texts){
   const {result:r}=analyze(text,index)
-  count[r.score===null?'withheld':r.band==='Mixed signals'?'uncertain':r.score<=.2?'human':r.score>=.8?'ai':'uncertain']++
+  count[r.score===null?'withheld':r.band==='Human-like'?'human':r.band==='AI-like'?'ai':'uncertain']++
  }
  console.log(label,count)
 }

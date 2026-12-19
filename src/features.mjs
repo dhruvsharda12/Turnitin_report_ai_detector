@@ -25,13 +25,11 @@ export function features(s){
  const w=tokens(s), n=w.length||1, lens=split(s).map(x=>tokens(x).length).filter(Boolean)
  const count=re=>100*(s.match(re)||[]).length/n
  const share=re=>100*w.filter(t=>re.test(t)).length/n
- const diversities=[]
- for(let i=0;i<=n-50;i+=10)diversities.push(unique(w.slice(i,i+50)))
  const bigrams=w.slice(1).map((t,i)=>w[i]+' '+t)
  const f={
  'Sentence length':mean(lens),'Sentence variation':sd(lens)/(mean(lens)||1),
  'Word length':mean(w.map(t=>t.length)),'Word variation':sd(w.map(t=>t.length)),
- 'Vocabulary variety':diversities.length?mean(diversities):unique(w),
+ 'Vocabulary variety':vocabularyVariety(w),
  'Repeated pairs':1-unique(bigrams),'Long words':share(/^.{8}/),
  'Adverbs (-ly)':share(/ly$/),'Participles (-ing)':share(/ing$/),
  'Past endings':share(/ed$/),'Abstract nouns':share(/(tion|ment|ness|ity|ance|ence)$/),
@@ -61,4 +59,10 @@ export function features(s){
   f['Word “'+term+'”']=100*(freq.get(term)||0)/n
  }
  return f
+}
+
+export function vocabularyVariety(w){
+ const diversities=[]
+ for(let i=0;i<=w.length-50;i+=10)diversities.push(unique(w.slice(i,i+50)))
+ return diversities.length?mean(diversities):unique(w)
 }

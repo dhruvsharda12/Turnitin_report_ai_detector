@@ -132,25 +132,14 @@ export function paragraphHeatmap(body, classifyFn) {
   for (const [idx, p] of paras.entries()) {
     const w = tokens(p)
     if (w.length < 20) continue
-    const lens = split(p).map(x => tokens(x).length).filter(Boolean)
-    const cv = lens.length > 1 ? sd(lens) / (mean(lens) || 1) : 0.3
     const aiHits = (p.match(AI_PHRASES) || []).length
     const classified = w.length >= 200 ? classifyFn(p) : null
-    let score
-    if (classified?.score !== null && classified?.score !== undefined) {
-      score = classified.score
-    } else {
-      // Heuristic stylometric signal for shorter paragraphs: low burstiness + stock AI phrases
-      const burstPenalty = Math.max(0, Math.min(1, (0.45 - cv) / 0.35))
-      const phraseBoost = Math.min(1, aiHits * 0.28)
-      score = Math.max(0.05, Math.min(0.95, 0.35 * burstPenalty + 0.65 * phraseBoost + 0.15))
-    }
     out.push({
       index: idx + 1,
       words: w.length,
       preview: p.slice(0, 120) + (p.length > 120 ? '…' : ''),
-      score: round(score),
-      band: score >= 0.72 ? 'High AI signal' : score >= 0.45 ? 'Moderate signal' : 'Low / Human-like',
+      score: classified?.score ?? null,
+      band: classified?.reason || classified?.band || 'Under 200 words',
       aiMarkers: aiHits
     })
   }
@@ -160,7 +149,7 @@ export function paragraphHeatmap(body, classifyFn) {
 export function riskSummary({ result, matched, words, forensics, pii, nearWords }) {
   const simPct = matched === null ? 0 : (100 * matched) / (words || 1)
   const nearPct = nearWords === null ? 0 : (100 * nearWords) / (words || 1)
-  const aiScore = result?.score ?? 0
+  const aiScore = result?.band==='AI-like' ? result.score : 0
   let points = 0
   if (simPct >= 25) points += 3
   else if (simPct >= 10) points += 2

@@ -47,3 +47,16 @@ python training/train.py ../qs-essays/full_texts ../qs-bench/data
 node training/check.mjs ../qs-controls/controls
 npm test
 ~~~
+
+## Sensitivity review update
+
+The original observations above predate this decision rule. The coefficients stay fixed. Each feature is reset individually to its training mean. If any resulting index crosses the decision threshold, the label becomes inconclusive. Multi-section bounds are word-weighted sums of section extremes. This is a stress test, not a statistical confidence interval. Repeated sentences of six or more words accounting for at least 35% of section words after their first appearance cause withholding. Paragraphs below 200 words receive no classification.
+
+Rerunning the same reserved sources with the updated rule produced these results.
+
+| Label | Human-like | AI-like | Inconclusive or mixed | Withheld |
+| --- | ---: | ---: | ---: | ---: |
+| Human | 33 | 0 | 48 | 9 |
+| Machine | 0 | 66 | 10 | 7 |
+
+This reduced false alarms on the reserved human texts from three to zero, while reducing directional decisions from 131 to 99 of 173. These previously studied sources are a regression check. No general accuracy guarantee follows from these counts. The separate external controls above have not been rerun for this revision.
